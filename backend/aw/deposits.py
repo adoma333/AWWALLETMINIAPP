@@ -219,6 +219,21 @@ def verify_tx(user: dict, network_id: str, txid: str) -> dict:
     return {"status": st, "items": [_public(r) for r in mine]}
 
 
+def check_tx(network_id: str, txid: str) -> dict:
+    """Admin tool (aw-wallet check-tx): look a deposit hash up on-chain and credit it to whoever owns the receiving
+    address — the same check as the user's "check a transaction" button, without the user having to paste anything."""
+    net = catalog.network(network_id)
+    if not net:
+        raise AppError("network_unavailable")
+    txid = (txid or "").strip()
+    if not re.fullmatch(TXID_RE[net["kind"]], txid):
+        raise AppError("bad_txid")
+    process(adapter(network_id).verify(net, txid))
+    rows = db.q("SELECT * FROM chain_deposits WHERE network=? AND txid=?", (network_id, txid))
+    return {"status": rows[0]["status"] if rows else "not_found",
+            "items": [dict(_public(r), user_id=r["user_id"]) for r in rows]}
+
+
 def _public(r: dict) -> dict:
     return {"asset": r["asset"], "amount": r["amount"], "status": r["status"], "confirmations": r["confirmations"],
             "network": r["network"], "txid": r["txid"]}

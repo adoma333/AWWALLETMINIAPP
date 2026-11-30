@@ -702,3 +702,19 @@ def test_app_releases_upload_publish_and_signing_key(client):
     assert client.post("/api/releases/keystore", json=ks, headers=key).status_code == 400  # never replaced
     h = {"Authorization": "Bearer " + admin_auth.session_for(999)["token"]}
     assert client.get("/api/admin/releases", headers=h).json()["release_key"] == releases.release_key()
+
+
+def test_admin_check_tx_credits_the_owner_without_the_user(api, monkeypatch):
+    """aw-wallet check-tx: the admin pastes only the hash; the owner of the receiving address is found and credited."""
+    a = api(121)
+    addr = a.ok("post", "/api/deposit/address", {"network": "bsc"})["address"]
+    usdt = "0x55d398326f99059fF775485246999027B3197955"
+    h = "0x" + "cd" * 32
+    monkeypatch.setattr(evm, "confirm_event", lambda ev: True)
+    monkeypatch.setattr(evm, "verify", lambda net, txid: [_ev("bsc", txid, "log1", addr, 20 * 10 ** 18, usdt, block=100, confirmations=50)])
+    res = deposits.check_tx("bsc", h)
+    assert res["status"] == "credited" and res["items"][0]["user_id"] == 121
+    assert bal(121, "USDT") == Decimal("20")
+    assert deposits.check_tx("bsc", h)["status"] == "credited" and bal(121, "USDT") == Decimal("20")  # never twice
+    with pytest.raises(AppError):
+        deposits.check_tx("bsc", "not-a-hash")

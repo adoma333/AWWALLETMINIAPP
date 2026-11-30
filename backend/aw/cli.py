@@ -59,6 +59,25 @@ def main(argv: list[str]) -> int:
         db.x("INSERT INTO admins(user_id, role, created_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET role=excluded.role", (uid, role, db.now()))
         print("ok")
         return 0
+    if cmd == "check-tx":
+        from . import deposits
+        from .money import AppError
+
+        if len(args) != 2:
+            print("usage: aw-wallet check-tx <network> <hash>   (networks: bsc eth polygon arbitrum base avax tron sol btc ton)")
+            return 1
+        try:
+            res = deposits.check_tx(args[0].lower(), args[1])
+        except AppError as e:
+            print("error:", e.code)
+            return 1
+        if not res["items"]:
+            print("not found — no deposit into a wallet address in this transaction (check the network and the hash)")
+            return 1
+        for it in res["items"]:
+            who = f"user {it['user_id']}" if it["user_id"] else "no owner (address is not one of ours)"
+            print(f"{it['status']}: {it['amount']} {it['asset'] or '?'} on {it['network']} → {who}  ({it['confirmations']} confirmations)")
+        return 0 if res["status"] == "credited" else 2
     if cmd == "ledger-audit":
         bad = ledger.audit()
         print("OK — ledger consistent" if not bad else bad)
