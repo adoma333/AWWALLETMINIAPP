@@ -64,7 +64,7 @@ RPC = {
     "gnosis": _env("RPC_GNOSIS", "https://gnosis-rpc.publicnode.com"),
     "sonic": _env("RPC_SONIC", "https://sonic-rpc.publicnode.com"),
     "cronos": _env("RPC_CRONOS", "https://cronos-evm-rpc.publicnode.com"),
-    "sol": _env("RPC_SOL", "https://solana-rpc.publicnode.com"),
+    "sol": _env("RPC_SOL", "https://api.mainnet-beta.solana.com"),  # publicnode refuses getTokenAccountBalance
 }
 TRON_API = _env("TRON_API", "https://api.trongrid.io").rstrip("/")
 TRON_API_KEY = _env("TRON_API_KEY", "")

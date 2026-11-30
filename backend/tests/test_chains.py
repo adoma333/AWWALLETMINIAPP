@@ -65,6 +65,32 @@ def test_evm_log_scan_parses_transfers(monkeypatch):
     assert len(evs) == 1 and evs[0]["address"] == addr and evs[0]["raw_amount"] == 7 * 10 ** 18 and evs[0]["confirmations"] == 11
 
 
+
+def test_evm_log_scan_falls_back_to_listed_contracts(monkeypatch):
+    """publicnode refuses eth_getLogs without an address → retry with the listed token contracts, and remember it."""
+    from aw import deposits, users
+
+    users.upsert_from_telegram({"id": 6, "first_name": "F"})
+    addr = deposits.get_address(users.get(6), "bsc")["address"]
+    log = {"address": "0x55d398326f99059ff775485246999027b3197955", "blockNumber": hex(1995), "transactionHash": "0x" + "ab" * 32,
+           "logIndex": "0x1", "data": hex(3 * 10 ** 18), "removed": False,
+           "topics": [evm.TRANSFER_TOPIC, "0x" + "0" * 24 + "2" * 40, "0x" + "0" * 24 + addr.lower()[2:]]}
+    seen = []
+
+    def rpc(nid, m, p):
+        seen.append(p[0].get("address"))
+        if not p[0].get("address"):
+            raise evm.ChainError("bsc eth_getLogs: {'code': -32701, 'message': 'Please specify an address in your request'}")
+        return [log]
+
+    monkeypatch.setattr(evm, "rpc", rpc)
+    evm._NEEDS_ADDRESS.discard("bsc")
+    db.x("INSERT OR REPLACE INTO scan_state(key, value) VALUES('evm:bsc:logs', '1980')")
+    evs = evm._scan_logs("bsc", 2000)
+    assert any(e["raw_amount"] == 3 * 10 ** 18 for e in evs)
+    assert seen[0] is None and seen[1] and "bsc" in evm._NEEDS_ADDRESS
+    evm._NEEDS_ADDRESS.discard("bsc")
+
 # ───────────── TRON ─────────────
 def test_tron_signature_recovers_to_hot_wallet(monkeypatch):
     from coincurve import PublicKey

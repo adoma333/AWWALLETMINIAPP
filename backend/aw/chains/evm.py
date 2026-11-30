@@ -87,6 +87,31 @@ def scan(net: dict) -> list[dict]:
     return out
 
 
+_NEEDS_ADDRESS: set[str] = set()  # networks whose RPC refuses eth_getLogs without a contract address (e.g. publicnode)
+
+
+def _listed_contracts(nid: str) -> list[str]:
+    return [r["contract"] for r in db.q("SELECT DISTINCT contract FROM asset_networks WHERE network=? AND contract IS NOT NULL "
+                                        "AND contract != ''", (nid,))]
+
+
+def _get_logs(nid: str, flt: dict) -> list:
+    """Token transfers into our addresses. Public RPCs that refuse an open search get the listed token contracts;
+    unlisted tokens are then found when the user pastes the hash (Deposit → check a transaction)."""
+    if nid not in _NEEDS_ADDRESS:
+        try:
+            return rpc(nid, "eth_getLogs", [flt]) or []
+        except ChainError as e:
+            if "address" not in str(e).lower() and "-32701" not in str(e):
+                raise
+            _NEEDS_ADDRESS.add(nid)
+    contracts = _listed_contracts(nid)
+    out = []
+    for i in range(0, len(contracts), 20):
+        out += rpc(nid, "eth_getLogs", [dict(flt, address=contracts[i:i + 20])]) or []
+    return out
+
+
 def _scan_logs(nid: str, tip: int) -> list[dict]:
     addrs = [r["address"] for r in db.q("SELECT address FROM deposit_addresses WHERE family='evm'")]
     if not addrs:
@@ -100,7 +125,7 @@ def _scan_logs(nid: str, tip: int) -> list[dict]:
     events = []
     for i in range(0, len(addrs), ADDR_CHUNK):
         chunk = [_pad(a) for a in addrs[i:i + ADDR_CHUNK]]
-        logs = rpc(nid, "eth_getLogs", [{"fromBlock": _hex(start), "toBlock": _hex(end), "topics": [TRANSFER_TOPIC, None, chunk]}]) or []
+        logs = _get_logs(nid, {"fromBlock": _hex(start), "toBlock": _hex(end), "topics": [TRANSFER_TOPIC, None, chunk]})
         for lg in logs:
             if len(lg.get("topics", [])) != 3 or lg.get("removed"):
                 continue  # ERC-721 has 4 topics; ignore NFTs
