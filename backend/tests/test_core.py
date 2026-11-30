@@ -141,3 +141,14 @@ def test_mrz_passport_and_id_card_parse_with_check_digits():
     bad = kyc.parse(TD3.replace("L898902C36", "L898902C46"))
     assert not bad["valid"] and not bad["checks"]["number"]
     assert kyc.parse("random text")["format"] is None
+
+
+def test_empty_env_values_fall_back_to_defaults(monkeypatch):
+    """`RPC_BSC=` left empty in .env must mean the public endpoint, not an empty URL (EVM scans failed on it)."""
+    from aw import config
+
+    monkeypatch.setenv("RPC_BSC", "")
+    assert config._env("RPC_BSC", "https://bsc-rpc.publicnode.com") == "https://bsc-rpc.publicnode.com"
+    monkeypatch.setenv("RPC_BSC", "  https://my.rpc  ")
+    assert config._env("RPC_BSC", "x") == "https://my.rpc"
+    assert all(u.startswith("https://") for u in config.RPC.values())
