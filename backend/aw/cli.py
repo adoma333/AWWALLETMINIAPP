@@ -59,6 +59,11 @@ def main(argv: list[str]) -> int:
         db.x("INSERT INTO admins(user_id, role, created_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET role=excluded.role", (uid, role, db.now()))
         print("ok")
         return 0
+    if cmd == "alert":  # used by deploy/autoheal.sh
+        from .notify import admin_alert
+
+        admin_alert(args[0] if args else "", args[1] if len(args) > 1 else "warn", "system")
+        return 0
     if cmd == "check-tx":
         from . import deposits
         from .money import AppError

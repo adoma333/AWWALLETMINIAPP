@@ -86,6 +86,32 @@ main() {
     else echo "${R}  new nginx config failed its test — kept the previous one${N}"; mv "$SITE.bak" "$SITE"; systemctl reload nginx || true; fi
   fi
 
+  step "self-repair (disk + services, every 5 min)"
+  chmod 755 "$APP_DIR/deploy/autoheal.sh"
+  cat > /etc/systemd/system/aw-wallet-autoheal.service <<UNIT
+[Unit]
+Description=Zohra Wallet self-repair (disk space, services)
+[Service]
+Type=oneshot
+ExecStart=$APP_DIR/deploy/autoheal.sh
+UNIT
+  cat > /etc/systemd/system/aw-wallet-autoheal.timer <<'UNIT'
+[Unit]
+Description=Run Zohra Wallet self-repair every 5 minutes
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+  # the system journal may never take more than 200 MB
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/aw-wallet.conf
+  systemctl daemon-reload
+  systemctl restart systemd-journald 2>/dev/null || true
+  systemctl enable -q --now aw-wallet-autoheal.timer
+  command -v snap >/dev/null && snap set system refresh.retain=2 2>/dev/null || true   # keep 2 versions of each snap, not 3
+
   install -m 755 "$APP_DIR/deploy/aw-wallet" /usr/local/bin/aw-wallet
   sed -i "s#^APP_DIR=.*#APP_DIR=\"$APP_DIR\"#" /usr/local/bin/aw-wallet
 
