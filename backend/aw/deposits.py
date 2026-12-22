@@ -174,8 +174,8 @@ def credit(deposit_id: int, user_override: int | None = None, admin_id: int | No
                                 address=row["address"], usd_value=usd)
             db.update("chain_deposits", {"id": deposit_id}, {"tx_ref": ref})
         ledger.credit(uid, row["asset"], amount, "deposit", ref)
-    if row["network"] == "btc":
-        btc_chain.on_credit({"txid": row["txid"], "idx": row["idx"], "address": row["address"], "raw_amount": row["raw_amount"], "block": row["block"]})
+    if row["network"] in ("btc", "ltc"):
+        btc_chain.on_credit({"network": row["network"], "txid": row["txid"], "idx": row["idx"], "address": row["address"], "raw_amount": row["raw_amount"], "block": row["block"]})
     net = catalog.network(row["network"])
     notify(uid, "deposit_credited", path=f"/tx/{ref}", amount=s(amount), asset=row["asset"], network=net["name"] if net else row["network"])
     events.emit("deposit", uid, ref=ref, usd=usd, asset=row["asset"])
@@ -185,7 +185,7 @@ def credit(deposit_id: int, user_override: int | None = None, admin_id: int | No
 
 
 TXID_RE = {
-    "evm": r"0x[0-9a-fA-F]{64}", "tron": r"[0-9a-fA-F]{64}", "btc": r"[0-9a-fA-F]{64}",
+    "evm": r"0x[0-9a-fA-F]{64}", "tron": r"[0-9a-fA-F]{64}", "btc": r"[0-9a-fA-F]{64}", "ltc": r"[0-9a-fA-F]{64}",
     "sol": r"[1-9A-HJ-NP-Za-km-z]{64,90}", "ton": r"[A-Za-z0-9+/=_\-]{43,64}",
 }
 

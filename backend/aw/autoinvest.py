@@ -99,8 +99,9 @@ def run_due() -> int:
             db.update("autoinvest", {"id": r["id"]}, {"runs": r["runs"] + 1, "fails": 0, "last_error": None, "last_run": db.now(),
                                                       "invested": s(D(r["invested"]) + D(res["amount_in"])),
                                                       "bought": s(D(r["bought"]) + D(res["amount_out"]))})
-            notify(r["user_id"], "autoinvest_done", path=f"/tx/{res['id']}", amount=res["amount_out"], asset=r["to_asset"],
-                   spent=res["amount_in"], from_asset=r["from_asset"], priority=7)
+            if res.get("status") != "processing":  # a real conversion reports itself when the coins arrive
+                notify(r["user_id"], "autoinvest_done", path=f"/tx/{res['id']}", amount=res["amount_out"], asset=r["to_asset"],
+                       spent=res["amount_in"], from_asset=r["from_asset"], priority=7)
             n += 1
         except AppError as e:
             fails = r["fails"] + 1

@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("aw.worker")
 STOP = threading.Event()
 
-SCAN_EVERY = {"evm": 30, "tron": 30, "sol": 30, "btc": 120, "ton": 15}
+SCAN_EVERY = {"evm": 30, "tron": 30, "sol": 30, "btc": 120, "ltc": 60, "ton": 15}
 
 
 def loop(name: str, every: float, fn, initial_delay: float = 0):
@@ -100,6 +100,13 @@ def _autoinvest():
     autoinvest.run_due()
 
 
+def _realswap():
+    if keys.has_master():
+        from . import realswap
+
+        realswap.tick()
+
+
 def _heartbeat():
     state_set("worker:heartbeat", db.now())
 
@@ -121,6 +128,7 @@ def main():
     loop("holdings", 600, _holdings, 30)
     loop("earn", 600, _earn, 40)
     loop("autoinvest", 60, _autoinvest, 20)
+    loop("realswap", 20, _realswap, 15)
     loop("heartbeat", 30, _heartbeat)
     for net in db.q("SELECT id, kind FROM networks"):
         loop(f"scan-{net['id']}", SCAN_EVERY.get(net["kind"], 60), _scan(net["id"]), 3)

@@ -28,7 +28,7 @@ export default function TxRow({ tx }) {
       <span className="grow"><b className="ellipsis">{title}</b><small className="ellipsis">{detail}</small></span>
       <span className="r col" style={{ alignItems: 'flex-end', gap: 3 }} dir="ltr">
         {tx.type === 'swap'
-          ? <b className="ok">+{amt(tx.amount2)} {tx.asset2}</b>
+          ? <b className={tx.status === 'failed' ? 'dim' : 'ok'}>{tx.status === 'processing' ? '≈' : '+'}{amt(tx.amount2)} {tx.asset2}</b>
           : <b className={incoming ? 'ok' : ''}>{incoming ? '+' : '−'}{amt(tx.amount)} {tx.asset}</b>}
         {tx.status !== 'completed' && PENDING[tx.status] && <Pill tone={PENDING[tx.status]} className="xs">{t(`status_${tx.status}`)}</Pill>}
       </span>

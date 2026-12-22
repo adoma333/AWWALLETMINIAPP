@@ -3,7 +3,7 @@ import logging
 from decimal import Decimal
 
 from . import catalog, db, keys, ledger, prices
-from .chains import adapter, evm
+from .chains import adapter, btc, evm
 from .chains.base import state_get, state_set
 from .money import ZERO, D, from_units, s
 
@@ -14,7 +14,7 @@ def hot_addresses() -> dict:
     out = {}
     if not keys.has_master():
         return out
-    for fam in ("evm", "tron", "sol", "btc", "ton"):
+    for fam in ("evm", "tron", "sol", "btc", "ltc", "ton"):
         try:
             out[fam] = keys.treasury(fam)
         except Exception as e:  # pragma: no cover
@@ -27,7 +27,7 @@ def refresh_holdings() -> dict:
     for net in db.q("SELECT * FROM networks WHERE enabled=1"):
         fam = net["kind"]
         try:
-            addr = keys.treasury(fam) if fam != "btc" else "*"
+            addr = keys.treasury(fam) if fam not in ("btc", "ltc") else "*"
         except Exception:
             continue
         for an in db.q("SELECT * FROM asset_networks WHERE network=? AND enabled=1", (net["id"],)):
@@ -51,8 +51,8 @@ def solvency() -> dict:
         liab[g["asset"]] = liab.get(g["asset"], ZERO) + D(g["remaining"])
     unswept: dict[str, Decimal] = {}
     ton_hot = keys.treasury("ton") if keys.has_master() else ""
-    # BTC and old-style TON memo deposits already land in the hot wallet; everything else waits in personal addresses
-    for r in db.q("SELECT asset, amount FROM chain_deposits WHERE status='credited' AND (note IS NULL OR note<>'swept') AND network<>'btc' "
+    # BTC, LTC and old-style TON memo deposits already land in the hot wallet; everything else waits in personal addresses
+    for r in db.q("SELECT asset, amount FROM chain_deposits WHERE status='credited' AND (note IS NULL OR note<>'swept') AND network NOT IN ('btc','ltc') "
                   "AND NOT (network='ton' AND address=?)", (ton_hot,)):
         if r["asset"]:
             unswept[r["asset"]] = unswept.get(r["asset"], ZERO) + D(r["amount"])
@@ -104,3 +104,5 @@ def refresh_gas():
                 state_set(f"gasusd:{net['id']}:{an['asset']}", s(Decimal(wei).scaleb(-18) * native_price))
         except Exception as e:
             log.info("gas %s: %s", net["id"], e)
+    if db.one("SELECT 1 FROM networks WHERE id='ltc' AND enabled=1"):
+        state_set("gasusd:ltc:LTC", s(from_units(btc.typical_fee("ltc"), 8) * prices.usd("LTC")))

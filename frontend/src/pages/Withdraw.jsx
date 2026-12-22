@@ -49,7 +49,7 @@ export default function Withdraw({ query }) {
 
   const scan = async () => {
     const r = parseScan(await scanQr(t('recipient_address')));
-    if (r?.address) { setAddress(r.address); if (r.memo) setMemo(r.memo); if (r.network) setNetwork(r.network); }
+    if (r?.address) { setAddress(r.address); if (r.memo) setMemo(r.memo); if (r.asset) setAsset(r.asset); if (r.network) setNetwork(r.network); if (r.amount) setAmount(r.amount); }
   };
   const submit = async () => {
     setBusy(true);
@@ -104,7 +104,7 @@ export default function Withdraw({ query }) {
           </span>
         </div>
         {address && fam ? <button type="button" style={{ textAlign: 'start' }} onClick={() => setAddress('')}><Addr value={address} size={14} /></button>
-          : <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x… · T… · UQ… · bc1…" dir="ltr" className="mono"
+          : <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x… · T… · UQ… · bc1… · ltc1…" dir="ltr" className="mono"
             style={{ background: 'none', border: 0, resize: 'none', color: 'var(--bone)', width: '100%' }} />}
         {address && (
           <div className="row g6 wrap">

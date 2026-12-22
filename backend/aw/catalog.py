@@ -15,6 +15,7 @@ NETWORKS = [
     ("arbitrum", "Arbitrum One", "ARB", "evm", 42161, "ETH", 20, "https://arbiscan.io/tx/{tx}", "https://arbiscan.io/address/{addr}", "~1 min", "#28A0F0", "none"),
     ("base", "Base", "BASE", "evm", 8453, "ETH", 20, "https://basescan.org/tx/{tx}", "https://basescan.org/address/{addr}", "~1 min", "#0052FF", "none"),
     ("btc", "Bitcoin", "BTC", "btc", None, "BTC", 2, "https://mempool.space/tx/{tx}", "https://mempool.space/address/{addr}", "~20 min", "#F7931A", "none"),
+    ("ltc", "Litecoin", "LTC", "ltc", None, "LTC", 6, "https://litecoinspace.org/tx/{tx}", "https://litecoinspace.org/address/{addr}", "~15 min", "#345D9D", "none"),
     ("avax", "Avalanche C-Chain", "AVAX C", "evm", 43114, "AVAX", 3, "https://snowtrace.io/tx/{tx}", "https://snowtrace.io/address/{addr}", "~30 sec", "#E84142", "none"),
     # More EVM chains: every user's EVM address already works on them. Seeded switched off: the owner checks each
     # token (Admin → Coins & networks → Verify) and makes a small test deposit before turning one on.
@@ -41,6 +42,7 @@ ASSETS = [
     ("BTC", "Bitcoin", 8, 6, 0, "BTC", "bitcoin", "#F7931A", 3),
     ("ETH", "Ethereum", 8, 5, 0, "ETH", "ethereum", "#627EEA", 4),
     ("TON", "Gram", 8, 3, 0, "TON", "the-open-network", "#0098EA", 5),
+    ("LTC", "Litecoin", 8, 4, 0, "LTC", "litecoin", "#345D9D", 5),
     ("BNB", "BNB", 8, 4, 0, "BNB", "binancecoin", "#F0B90B", 6),
     ("SOL", "Solana", 8, 4, 0, "SOL", "solana", "#9945FF", 7),
     ("TRX", "TRON", 6, 2, 0, "TRX", "tron", "#FF060A", 8),
@@ -114,6 +116,10 @@ ASSET_NETWORKS = [
     ("USDC", "base", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 6, "1", "5", "0.3"),
     # Bitcoin
     ("BTC", "btc", None, 8, "0.0001", "0.0005", "0.0002"),
+    # Litecoin: its own network, Binance-Peg LTC on BNB Chain, Coinbase Wrapped LTC on Base
+    ("LTC", "ltc", None, 8, "0.001", "0.002", "0.000005"),
+    ("LTC", "bsc", "0x4338665CBB7B2485A8855A139b75D5e34AB0DB94", 18, "0.001", "0.002", "0.00001"),
+    ("LTC", "base", "0xcb17C9Db87B595717C857a08468793f5bAb6445F", 8, "0.001", "0.002", "0.00001"),
     # Avalanche C-Chain
     ("AVAX", "avax", None, 18, "0.01", "0.1", "0.01"),
     ("USDT", "avax", "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7", 6, "1", "5", "0.5"),
@@ -155,6 +161,13 @@ ASSET_NETWORKS = [
     ("USDC", "cronos", "0xc21223249CA28397B4B6541dfFaEcC539BfF0c59", 6, "1", "5", "0.3"),
 ]
 
+# coins whose withdrawal fee follows the live network cost (no platform margin); the table fee is only the floor
+NETWORK_COST_FEE = {"LTC"}
+# paid by the hot wallet itself: Litecoin is only sold when it is really there (swap.backed_only). The first withdrawal
+# of a user and large amounts still wait for an admin.
+AUTO_PAYOUT = {"ltc"}
+NEW_ASSETS = {"LTC"}  # seeded with the "new" badge (admins can clear it)
+
 P2P_METHODS = [
     # id, name, type, color, fields, currencies
     ("bank", "Bank Transfer", "bank", "#4C6FFF", ["account_name", "bank_name", "account_number", "iban"], []),
@@ -176,6 +189,8 @@ P2P_METHODS = [
     ("pix", "PIX", "bank", "#32BCAD", ["account_name", "pix_key"], ["BRL"]),
     ("kaspi", "Kaspi", "bank", "#F14635", ["account_name", "phone"], ["KZT"]),
 ]
+
+GRAM_LTC_RULE = ("swap", "pair", "TON/LTC", "0", "0", "0", "0", "Gram → Litecoin: no platform margin")
 
 DEFAULT_FEE_RULES = [
     # kind, scope, scope_id, pct, fixed, min, max, note
@@ -201,30 +216,34 @@ VIP_TIERS = [
 def seed(force: bool = False):
     """Insert catalog rows that don't exist yet (never overwrites admin edits)."""
     with db.tx():
+        rules = list(DEFAULT_FEE_RULES) if force or not db.val("SELECT COUNT(*) FROM fee_rules") else []
+        if not db.one("SELECT 1 FROM assets WHERE id='LTC'"):  # once, so an admin who removes the rule keeps it removed
+            rules.append(GRAM_LTC_RULE)
         for i, (nid, name, short, kind, chain_id, native, conf, etx, eaddr, eta, color, memo) in enumerate(NETWORKS):
             db.insert("networks", {
                 "id": nid, "name": name, "short": short, "kind": kind, "chain_id": chain_id, "native_asset": native,
                 "confirmations": conf, "explorer_tx": etx, "explorer_addr": eaddr, "eta": eta, "color": color,
-                "memo_mode": memo, "sort": i + 1, "withdraw_mode": "manual", "enabled": 0 if nid in OFF_BY_DEFAULT else 1,
+                "memo_mode": memo, "sort": i + 1, "withdraw_mode": "auto" if nid in AUTO_PAYOUT else "manual", "enabled": 0 if nid in OFF_BY_DEFAULT else 1,
             }, or_ignore=True)
         for aid, name, prec, disp, stable, psym, cg, color, sort in ASSETS:
             db.insert("assets", {
                 "id": aid, "name": name, "precision": max(prec, 0) if prec else 0, "display": disp, "is_stable": stable,
                 "price_symbol": psym, "coingecko_id": cg, "color": color, "sort": sort,
                 "p2p_enabled": 1 if aid in ("USDT", "USDC", "TON", "BTC", "ETH", "TRX", "BNB", "SOL") else 0,
+                "badges": ["new"] if aid in NEW_ASSETS else None,
             }, or_ignore=True)
         for i, (aid, nid, contract, dec, mind, minw, fee) in enumerate(ASSET_NETWORKS):
             db.insert("asset_networks", {
                 "asset": aid, "network": nid, "contract": contract, "decimals": dec,
                 "min_deposit": mind, "min_withdraw": minw, "withdraw_fee": fee, "sort": i,
+                "fee_mode": "dynamic" if aid in NETWORK_COST_FEE else "fixed",
             }, or_ignore=True)
         for i, (mid, name, typ, color, fields, curr) in enumerate(P2P_METHODS):
             db.insert("p2p_methods", {"id": mid, "name": name, "type": typ, "color": color, "fields": fields,
                                       "currencies": curr, "sort": i}, or_ignore=True)
-        if force or not db.val("SELECT COUNT(*) FROM fee_rules"):
-            for kind, scope, sid, pct, fixed, mn, mx, note in DEFAULT_FEE_RULES:
-                db.insert("fee_rules", {"kind": kind, "scope": scope, "scope_id": sid, "pct": pct, "fixed": fixed,
-                                        "min_fee": mn, "max_fee": mx, "note": note, "created_at": db.now()})
+        for kind, scope, sid, pct, fixed, mn, mx, note in rules:
+            db.insert("fee_rules", {"kind": kind, "scope": scope, "scope_id": sid, "pct": pct, "fixed": fixed,
+                                    "min_fee": mn, "max_fee": mx, "note": note, "created_at": db.now()})
         for lvl, name, vol, disc, mult in VIP_TIERS:
             db.insert("vip_tiers", {"level": lvl, "name": name, "min_volume_usd": vol, "fee_discount_pct": disc,
                                     "limit_multiplier": mult}, or_ignore=True)

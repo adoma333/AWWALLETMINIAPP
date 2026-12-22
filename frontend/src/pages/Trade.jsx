@@ -136,6 +136,7 @@ function SwapBox({ query }) {
     try {
       const r = await api.post('/api/swap/execute', { quote_id: quote.id, idem: key.current });
       haptic.success();
+      if (r.status === 'processing') { toast(t('swap_started'), 'ok'); loadWallet(); go(`/tx/${r.id}`); return; }
       setDone(r);
       key.current = idem();
       loadWallet();
@@ -198,14 +199,16 @@ function SwapBox({ query }) {
           <div className="card tight">
             <div className="kv"><span>{t('rate')}</span><b dir="ltr">1 {to} = {num(inv, inv > 100 ? 2 : 6)} {from}</b></div>
             {quote.sources > 1 && <div className="kv"><span>{t('best_price_from')}</span><b className="row g6">{t('n_sources', { n: quote.sources })} <Pill tone="g">{t('best')}</Pill></b></div>}
-            <div className="kv"><span>{t('fee_slippage')}</span><b className="ok">{quote.free ? t('free') : t('none')}</b></div>
+            {quote.real ? <div className="kv"><span>{t('network_fee')}</span><b dir="ltr">≈ {fiat(quote.cost_usd)}</b></div>
+              : <div className="kv"><span>{t('fee_slippage')}</span><b className="ok">{quote.free ? t('free') : t('none')}</b></div>}
             {quote.vip?.level > 0 && <div className="kv"><span>VIP</span><b>{quote.vip.name} · −{quote.vip.discount_pct}%</b></div>}
             {quote.voucher && <div className="kv"><span>{t('voucher')}</span><b className="ok">{t('fee_free_badge')}</b></div>}
           </div>
+          {quote.real && <div className="note"><Icon name="bolt" size={16} /><span>{t('swap_real_note', { from, to, min: quote.minutes })}</span></div>}
           <Countdown until={quote.until} onEnd={requote} render={(left) => (
             <div className="row g10" style={{ alignItems: 'center' }}>
               <div className="prog grow" style={{ height: 5 }}><i style={{ width: `${(left / quote.expires_in) * 100}%` }} /></div>
-              <span className="em row g4" style={{ fontSize: 12.5, fontWeight: 600 }}><Icon name="lock" size={12} />{t('rate_locked', { s: Math.ceil(left) })}</span>
+              <span className="em row g4" style={{ fontSize: 12.5, fontWeight: 600 }}><Icon name="lock" size={12} />{quote.real ? `${Math.ceil(left)}s` : t('rate_locked', { s: Math.ceil(left) })}</span>
             </div>
           )} />
         </>

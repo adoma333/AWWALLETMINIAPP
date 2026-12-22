@@ -4,12 +4,13 @@ export function detectFamily(a) {
   if (/^0x[0-9a-fA-F]{40}$/.test(s)) return 'evm';
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s)) return 'tron';
   if (/^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/i.test(s)) return 'btc';
+  if (/^(ltc1[02-9ac-hj-np-z]{11,71}|[LM][1-9A-HJ-NP-Za-km-z]{33})$/.test(s) || /^LTC1[02-9AC-HJ-NP-Z]{11,71}$/.test(s)) return 'ltc';
   if (/^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/.test(s) || /^-?\d:[0-9a-fA-F]{64}$/.test(s)) return 'ton';
   if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) return 'sol';
   return null;
 }
 
-export const FAMILY_NETWORKS = { evm: ['bsc', 'eth', 'polygon', 'arbitrum', 'base', 'avax'], tron: ['tron'], btc: ['btc'], ton: ['ton'], sol: ['sol'] };
+export const FAMILY_NETWORKS = { evm: ['bsc', 'eth', 'polygon', 'arbitrum', 'base', 'avax'], tron: ['tron'], btc: ['btc'], ltc: ['ltc'], ton: ['ton'], sol: ['sol'] };
 
 export function parseScan(raw) {
   const s = String(raw || '').trim();
@@ -24,8 +25,13 @@ export function parseScan(raw) {
     const q = new URLSearchParams(tonUri[2] || '');
     return { address: tonUri[1], network: 'ton', memo: q.get('text') || '' };
   }
-  const uri = s.match(/^(ethereum|bitcoin|tron|solana):([^?@]+)/i);
-  if (uri) return { address: uri[2], family: detectFamily(uri[2]) };
+  const uri = s.match(/^(ethereum|bitcoin|litecoin|tron|solana):([^?@]+)/i);
+  if (uri) {
+    // bitcoin:/litecoin: invoices carry the exact amount to pay in whole coins (BIP-21)
+    const coin = { bitcoin: 'BTC', litecoin: 'LTC' }[uri[1].toLowerCase()];
+    const pay = coin && (s.match(/[?&]amount=(\d+(?:\.\d+)?)/) || [])[1];
+    return { address: uri[2], family: detectFamily(uri[2]), ...(coin && { asset: coin, network: coin.toLowerCase() }), ...(pay && { amount: pay }) };
+  }
   const fam = detectFamily(s);
   if (fam) return { address: s, family: fam };
   const user = s.match(/^@?([A-Za-z0-9_]{5,32})$/);

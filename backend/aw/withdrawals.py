@@ -260,7 +260,7 @@ def process_approved(limit: int = 10) -> int:
         ad = adapter(w["network"])
         units = to_units(D(w["amount"]), an["decimals"])
         try:
-            hot = ad.balance(net, keys.treasury(net["kind"]) if net["kind"] != "btc" else "*", an)
+            hot = ad.balance(net, keys.treasury(net["kind"]) if net["kind"] not in ("btc", "ltc") else "*", an)
         except Exception as e:
             log.warning("hot balance check failed %s: %s", w["network"], e)
             continue

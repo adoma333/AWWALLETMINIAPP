@@ -9,6 +9,7 @@
       tron m/44'/195'/0'/0/i
       sol  m/44'/501'/i'/0'   (Phantom compatible)
       btc  m/84'/0'/0'/0/i    (native SegWit bc1q…)
+      ltc  m/84'/2'/0'/0/i    (native SegWit ltc1q…)
       ton  m/44'/607'/0'      (single hot wallet v4r2; users are told apart by memo)
 """
 import os
@@ -93,8 +94,8 @@ def derive(family: str, index: int) -> tuple[str, bytes]:
     if family == "sol":
         k = Bip44.FromSeed(_seed(), Bip44Coins.SOLANA).Purpose().Coin().Account(index).Change(Bip44Changes.CHAIN_EXT)
         return k.PublicKey().ToAddress(), k.PrivateKey().Raw().ToBytes()
-    if family == "btc":
-        k = Bip84.FromSeed(_seed(), Bip84Coins.BITCOIN).Purpose().Coin().Account(0).Change(Bip44Changes.CHAIN_EXT).AddressIndex(index)
+    if family in ("btc", "ltc"):
+        k = Bip84.FromSeed(_seed(), Bip84Coins.BITCOIN if family == "btc" else Bip84Coins.LITECOIN).Purpose().Coin().Account(0).Change(Bip44Changes.CHAIN_EXT).AddressIndex(index)
         return k.PublicKey().ToAddress(), k.PrivateKey().Raw().ToBytes()
     if family == "ton":
         k = Bip32Slip10Ed25519.FromSeed(_seed()).DerivePath(f"m/44'/607'/{index}'")

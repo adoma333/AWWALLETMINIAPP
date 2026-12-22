@@ -34,7 +34,7 @@ async function scanAndGo(t, toast) {
   if (!r) { toast(t('scan_unknown'), 'error'); return; }
   haptic.success();
   if (r.route) go(r.route);
-  else go(`/withdraw?address=${encodeURIComponent(r.address)}${r.network ? `&network=${r.network}` : ''}${r.memo ? `&memo=${encodeURIComponent(r.memo)}` : ''}`);
+  else go(`/withdraw?address=${encodeURIComponent(r.address)}${r.network ? `&network=${r.network}` : ''}${r.asset ? `&asset=${r.asset}` : ''}${r.amount ? `&amount=${r.amount}` : ''}${r.memo ? `&memo=${encodeURIComponent(r.memo)}` : ''}`);
 }
 
 /** Design sheet 04.1 — Z Pay: personal QR and pay link, scan to pay, request / split / gift. */

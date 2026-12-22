@@ -84,6 +84,11 @@ export function Li({ icon, tone = '', coin, net, av, lead, title, sub, right, ch
 export function Pill({ tone = '', icon, children, className = '' }) {
   return <span className={`pill ${tone} ${className}`}>{icon && <Icon name={icon} size={12} stroke={2.4} />}{children}</span>;
 }
+/** "NEW" tag beside recently added coins (asset badge `new`, editable in the admin panel). */
+export function NewTag({ badges }) {
+  const { t } = useI18n();
+  return badges?.includes('new') ? <Pill className="new-tag">{t('new')}</Pill> : null;
+}
 export const Badge = ({ children, tone = '', icon }) => <Pill tone={{ ok: 'g', mute: 'n', danger: 'r', warn: 'y', ember: '' }[tone] ?? tone} icon={icon}>{children}</Pill>;
 
 export function Status({ status }) {
@@ -393,7 +398,7 @@ export function AssetPicker({ open, onClose, assets, onPick, filter }) {
       <SearchBox value={q} onChange={setQ} placeholder={t('search')} />
       <div className="list">
         {list.map((a) => (
-          <Li key={a.id} coin={a.id} title={a.id} sub={a.name} onClick={() => { onPick(a); onClose(); }}
+          <Li key={a.id} coin={a.id} title={<>{a.id}<NewTag badges={a.badges} /></>} sub={a.name} onClick={() => { onPick(a); onClose(); }}
             right={Number(a.available) > 0 ? <span className="r"><b>{amt(a.available, a.display)}</b><small>{fiat(a.value_usd)}</small></span> : null} />
         ))}
       </div>

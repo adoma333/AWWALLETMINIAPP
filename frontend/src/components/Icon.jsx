@@ -11,6 +11,7 @@ import doge from '../assets/coins/doge.svg';
 import dogs from '../assets/coins/dogs.svg';
 import eth from '../assets/coins/eth.svg';
 import fdusd from '../assets/coins/fdusd.svg';
+import ltc from '../assets/coins/ltc.svg';
 import link from '../assets/coins/link.svg';
 import notc from '../assets/coins/not.svg';
 import pepe from '../assets/coins/pepe.svg';
@@ -85,10 +86,10 @@ export default function Icon({ name, size = 22, className = '', style, weight, s
   return <C className={className || undefined} size={size} strokeWidth={sw} style={style} aria-hidden="true" />;
 }
 
-const COINS = { USDT: usdt, USDC: usdc, BTC: btc, ETH: eth, TON: ton, BNB: bnb, SOL: sol, TRX: trx, POL: pol, AVAX: avax, ARB: arb, DAI: dai,
+const COINS = { USDT: usdt, USDC: usdc, BTC: btc, LTC: ltc, ETH: eth, TON: ton, BNB: bnb, SOL: sol, TRX: trx, POL: pol, AVAX: avax, ARB: arb, DAI: dai,
   FDUSD: fdusd, DOGE: doge, XRP: xrp, LINK: link, UNI: uni, CAKE: cake, SHIB: shib, PEPE: pepe, NOT: notc, DOGS: dogs,
   OP: op, MNT: mnt, CRO: cro, S: sonic, XDAI: gnosis };
-const NETS = { tron: trx, ton, bsc: bnb, eth, sol, polygon: pol, arbitrum: arb, base, btc, avax,
+const NETS = { tron: trx, ton, bsc: bnb, eth, sol, polygon: pol, arbitrum: arb, base, btc, ltc, avax,
   optimism, linea, scroll, unichain, opbnb: bnb, mantle, gnosis, sonic, cronos };
 
 function Fallback({ label, color }) {

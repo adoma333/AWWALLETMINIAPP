@@ -1,4 +1,5 @@
-"""Bitcoin adapter — native SegWit (bc1q…) deposit addresses, UTXO accounting, BIP-143 signing, mempool.space API.
+"""Bitcoin and Litecoin adapter — native SegWit (bc1q… / ltc1q…) deposit addresses, UTXO accounting, BIP-143 signing,
+mempool.space API (litecoinspace.org runs the same software). `net["kind"]` (btc | ltc) picks the coin.
 
 There is no sweeping: withdrawals spend user-deposit UTXOs directly (we hold every key), change returns to the hot
 wallet. Every UTXO we own is tracked in `btc_utxos`, so coin selection never depends on a third-party balance.
@@ -6,10 +7,13 @@ wallet. Every UTXO we own is tracked in `btc_utxos`, so coin selection never dep
 import hashlib
 from decimal import Decimal
 
-from .. import addresses, config, db, keys
+from .. import addresses, catalog, config, db, keys
 from .base import ChainError, event, http_get, http_post, log, state_get, state_set
 
-DUST = 546
+# smallest change output worth creating (Litecoin nodes refuse outputs far bigger than Bitcoin's 546)
+DUST = {"btc": 546, "ltc": 5460}
+API = {"btc": config.BTC_API, "ltc": config.LTC_API}
+FALLBACK_RATE = {"btc": 8, "ltc": 10}
 
 
 def dsha(b: bytes) -> bytes:
@@ -81,47 +85,52 @@ def estimate_vsize(n_in: int, out_scripts: list[bytes]) -> int:
 
 
 # ───────────────────────── API ─────────────────────────
-def api(path: str, params: dict | None = None):
-    return http_get(config.BTC_API + path, params)
+def api(kind: str, path: str, params: dict | None = None):
+    return http_get(API[kind] + path, params)
 
 
-def tip() -> int:
-    return int(http_get(config.BTC_API + "/blocks/tip/height"))
+def tip(kind: str) -> int:
+    return int(api(kind, "/blocks/tip/height"))
 
 
-def fee_rate() -> int:
+def fee_rate(kind: str) -> int:
     try:
-        r = api("/v1/fees/recommended")
+        r = api(kind, "/v1/fees/recommended")
         return max(2, int(r.get("halfHourFee") or r.get("hourFee") or 5))
     except ChainError:
-        return 8
+        return FALLBACK_RATE[kind]
+
+
+def typical_fee(kind: str) -> int:
+    """Network cost (base units) of an ordinary payout: two inputs, recipient + change."""
+    return estimate_vsize(2, [bytes(22)] * 2) * fee_rate(kind)
 
 
 # ───────────────────────── deposits ─────────────────────────
 def scan(net: dict) -> list[dict]:
-    nid = net["id"]
-    full = db.now() - int(state_get("btc:full", 0)) > 6 * 3600
-    rows = db.q("SELECT address FROM deposit_addresses WHERE family='btc'" + ("" if full else " AND watch_until>?"),
-                () if full else (db.now(),))
+    nid, kind = net["id"], net["kind"]
+    full = db.now() - int(state_get(f"{kind}:full", 0)) > 6 * 3600
+    rows = db.q("SELECT address FROM deposit_addresses WHERE family=?" + ("" if full else " AND watch_until>?"),
+                (kind,) if full else (kind, db.now()))
     if not rows:
         return []
-    h = tip()
+    h = tip(kind)
     out = []
     for r in rows:
         try:
-            txs = api(f"/address/{r['address']}/txs")
+            txs = api(kind, f"/address/{r['address']}/txs")
         except ChainError as e:
-            log.warning("btc scan %s: %s", r["address"], e)
+            log.warning("%s scan %s: %s", kind, r["address"], e)
             continue
         out += parse_txs(nid, r["address"], txs, h)
     if full:
-        state_set("btc:full", db.now())
+        state_set(f"{kind}:full", db.now())
     return out
 
 
 def parse_txs(nid: str, addr: str, txs: list, h: int) -> list[dict]:
     out = []
-    treasury = keys.treasury("btc")
+    treasury = keys.treasury(catalog.family(nid))
     for tx in txs or []:
         if any((vin.get("prevout") or {}).get("scriptpubkey_address") == treasury for vin in tx.get("vin", [])):
             continue  # our own withdrawal spending from the hot wallet
@@ -135,9 +144,10 @@ def parse_txs(nid: str, addr: str, txs: list, h: int) -> list[dict]:
 
 
 def verify(net: dict, txid: str) -> list[dict]:
-    tx = api(f"/tx/{txid}")
-    ours = {r["address"] for r in db.q("SELECT address FROM deposit_addresses WHERE family='btc'")}
-    h = tip()
+    kind = net["kind"]
+    tx = api(kind, f"/tx/{txid}")
+    ours = {r["address"] for r in db.q("SELECT address FROM deposit_addresses WHERE family=?", (kind,))}
+    h = tip(kind)
     out = []
     for a in {v.get("scriptpubkey_address") for v in tx.get("vout", [])} & ours:
         out += parse_txs(net["id"], a, [tx], h)
@@ -145,19 +155,20 @@ def verify(net: dict, txid: str) -> list[dict]:
 
 
 def on_credit(ev: dict):
-    """Called by the deposit processor when a BTC output is credited: it becomes spendable inventory."""
-    db.x("INSERT OR IGNORE INTO btc_utxos(txid, vout, address, value, status, height, created_at) VALUES(?,?,?,?,?,?,?)",
-         (ev["txid"], int(ev["idx"]), ev["address"], int(ev["raw_amount"]), "unspent", ev.get("block"), db.now()))
+    """Called by the deposit processor when an output is credited: it becomes spendable inventory."""
+    db.x("INSERT OR IGNORE INTO btc_utxos(network, txid, vout, address, value, status, height, created_at) VALUES(?,?,?,?,?,?,?,?)",
+         (ev["network"], ev["txid"], int(ev["idx"]), ev["address"], int(ev["raw_amount"]), "unspent", ev.get("block"), db.now()))
 
 
 # ───────────────────────── sending ─────────────────────────
 def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = None, ref: str | None = None) -> str:
-    to_script = addresses.btc_script(to)
-    treasury = keys.treasury("btc")
-    change_script = p2wpkh_script(pubkey(keys.derive("btc", keys.TREASURY_INDEX)[1]))
-    rate = fee_rate()
+    kind, dust = net["kind"], DUST[net["kind"]]
+    to_script = addresses.utxo_script(kind, to)
+    treasury = keys.treasury(kind)
+    change_script = p2wpkh_script(pubkey(keys.derive(kind, keys.TREASURY_INDEX)[1]))
+    rate = fee_rate(kind)
     with db.tx():
-        utxos = db.q("SELECT * FROM btc_utxos WHERE status='unspent' ORDER BY value DESC")
+        utxos = db.q("SELECT * FROM btc_utxos WHERE network=? AND status='unspent' ORDER BY value DESC", (kind,))
         chosen, total = [], 0
         for u in utxos:
             chosen.append(u)
@@ -166,21 +177,24 @@ def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = Non
             if total >= amount_units + fee:
                 break
         fee = estimate_vsize(len(chosen), [to_script, change_script]) * rate
+        if amount_units + estimate_vsize(len(chosen), [to_script]) <= total < amount_units + fee:
+            # nearly everything is paid out: whatever is left (at least 1 unit/vB, the relay minimum) is the network fee
+            fee = total - amount_units
         if total < amount_units + fee:
-            raise ChainError("btc hot wallet: insufficient UTXOs")
+            raise ChainError(f"{kind} hot wallet: insufficient UTXOs")
         change = total - amount_units - fee
         outs = [(amount_units, to_script)]
-        if change >= DUST:
+        if change >= dust:
             outs.append((change, change_script))
         for u in chosen:
             db.x("UPDATE btc_utxos SET status='reserved' WHERE txid=? AND vout=?", (u["txid"], u["vout"]))
     ins = []
     for u in chosen:
-        priv = keys.key_for_address("btc", u["address"])
+        priv = keys.key_for_address(kind, u["address"])
         ins.append({"txid": u["txid"], "vout": u["vout"], "value": u["value"], "priv": priv, "pub": pubkey(priv)})
     raw, txid = build_signed(ins, outs)
     try:
-        res = http_post(config.BTC_API + "/tx", raw=raw, headers={"Content-Type": "text/plain"})
+        res = http_post(API[kind] + "/tx", raw=raw, headers={"Content-Type": "text/plain"})
         if isinstance(res, str) and len(res.strip()) == 64:
             txid = res.strip()
     except Exception:
@@ -191,39 +205,39 @@ def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = Non
     with db.tx():
         for u in chosen:
             db.x("UPDATE btc_utxos SET status='spent', spent_by=? WHERE txid=? AND vout=?", (txid, u["txid"], u["vout"]))
-        if change >= DUST:
-            db.x("INSERT OR IGNORE INTO btc_utxos(txid, vout, address, value, status, created_at) VALUES(?,?,?,?,?,?)",
-                 (txid, 1, treasury, change, "unspent", db.now()))
+        if change >= dust:
+            db.x("INSERT OR IGNORE INTO btc_utxos(network, txid, vout, address, value, status, created_at) VALUES(?,?,?,?,?,?,?)",
+                 (kind, txid, 1, treasury, change, "unspent", db.now()))
     return txid
 
 
 def status(net: dict, txid: str) -> tuple[str, int, int]:
     try:
-        st = api(f"/tx/{txid}/status")
+        st = api(net["kind"], f"/tx/{txid}/status")
     except ChainError:
         return "pending", 0, 0
     if not st.get("confirmed"):
         return "pending", 0, 0
-    conf = tip() - int(st["block_height"]) + 1
+    conf = tip(net["kind"]) - int(st["block_height"]) + 1
     return ("confirmed" if conf >= int(net.get("confirmations") or 2) else "pending"), conf, 0
 
 
 def balance(net: dict, address: str, an: dict | None) -> int:
     if address == "*":
-        return int(db.val("SELECT COALESCE(SUM(value),0) FROM btc_utxos WHERE status IN ('unspent','reserved')", (), 0))
-    st = api(f"/address/{address}")
+        return int(db.val("SELECT COALESCE(SUM(value),0) FROM btc_utxos WHERE network=? AND status IN ('unspent','reserved')", (net["kind"],), 0))
+    st = api(net["kind"], f"/address/{address}")
     cs = st.get("chain_stats", {})
     return int(cs.get("funded_txo_sum", 0)) - int(cs.get("spent_txo_sum", 0))
 
 
-def sync_treasury_utxos() -> int:
+def sync_treasury_utxos(kind: str) -> int:
     """Pick up coins the owner sends to the hot wallet (funding), confirmed only."""
-    treasury = keys.treasury("btc")
+    treasury = keys.treasury(kind)
     n = 0
-    for u in api(f"/address/{treasury}/utxo") or []:
+    for u in api(kind, f"/address/{treasury}/utxo") or []:
         if (u.get("status") or {}).get("confirmed"):
-            n += db.x("INSERT OR IGNORE INTO btc_utxos(txid, vout, address, value, status, height, created_at) VALUES(?,?,?,?,?,?,?)",
-                      (u["txid"], int(u["vout"]), treasury, int(u["value"]), "unspent", u["status"].get("block_height"), db.now())).rowcount
+            n += db.x("INSERT OR IGNORE INTO btc_utxos(network, txid, vout, address, value, status, height, created_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (kind, u["txid"], int(u["vout"]), treasury, int(u["value"]), "unspent", u["status"].get("block_height"), db.now())).rowcount
     return n
 
 
@@ -232,9 +246,9 @@ def sweep(net: dict, min_usd: Decimal) -> int:
 
 
 def ops_tick(net: dict):
-    if db.now() - int(state_get("btc:utxo_sync", 0)) > 600:
+    if db.now() - int(state_get(f"{net['kind']}:utxo_sync", 0)) > 600:
         try:
-            sync_treasury_utxos()
+            sync_treasury_utxos(net["kind"])
         except ChainError as e:
-            log.warning("btc utxo sync: %s", e)
-        state_set("btc:utxo_sync", db.now())
+            log.warning("%s utxo sync: %s", net["kind"], e)
+        state_set(f"{net['kind']}:utxo_sync", db.now())

@@ -69,7 +69,7 @@ def main(argv: list[str]) -> int:
         from .money import AppError
 
         if len(args) != 2:
-            print("usage: aw-wallet check-tx <network> <hash>   (networks: bsc eth polygon arbitrum base avax tron sol btc ton)")
+            print("usage: aw-wallet check-tx <network> <hash>   (networks: bsc eth polygon arbitrum base avax tron sol btc ltc ton)")
             return 1
         try:
             res = deposits.check_tx(args[0].lower(), args[1])
@@ -83,6 +83,24 @@ def main(argv: list[str]) -> int:
             who = f"user {it['user_id']}" if it["user_id"] else "no owner (address is not one of ours)"
             print(f"{it['status']}: {it['amount']} {it['asset'] or '?'} on {it['network']} → {who}  ({it['confirmations']} confirmations)")
         return 0 if res["status"] == "credited" else 2
+    if cmd == "swap-check":  # live price only, nothing is sent
+        from . import realswap
+        from .money import AppError, D, s
+
+        amount = D(args[0] if args else "20")
+        try:
+            p = realswap.price(amount)
+        except AppError as e:
+            print("not available:", e.code, "(see the log line above)")
+            return 1
+        print(f"{s(amount)} Gram → {s(p['out'])} LTC on-chain (cost ≈ ${p['cost_usd']:.2f}, ~{p['minutes']} min)")
+        return 0
+    if cmd == "swap-refund":
+        from . import realswap
+
+        ok = bool(args) and realswap.admin_refund(args[0].upper())
+        print("refunded" if ok else "not found, or not waiting for you (only a stuck conversion can be refunded)")
+        return 0 if ok else 1
     if cmd == "ledger-audit":
         bad = ledger.audit()
         print("OK — ledger consistent" if not bad else bad)

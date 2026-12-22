@@ -44,7 +44,7 @@ TOOLS = [
     {"name": "get_transaction", "description": "One transaction by its AW reference (e.g. AW7K2M9QX or WD...).",
      "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": False}},
     {"name": "get_deposit_info", "description": "Deposit address, minimum deposit and confirmations for an asset on a network.",
-     "input_schema": {"type": "object", "properties": {"network": {"type": "string", "description": "Network id, e.g. tron, ton, bsc, eth, sol, polygon, arbitrum, base, btc, avax, optimism"},
+     "input_schema": {"type": "object", "properties": {"network": {"type": "string", "description": "Network id, e.g. tron, ton, bsc, eth, sol, polygon, arbitrum, base, btc, ltc, avax, optimism"},
                                                        "asset": {"type": "string"}}, "required": ["network"], "additionalProperties": False}},
     {"name": "check_deposit_tx", "description": "Look up a transaction hash on-chain and credit it if it is a valid deposit to this user.",
      "input_schema": {"type": "object", "properties": {"network": {"type": "string"}, "txid": {"type": "string"}}, "required": ["network", "txid"], "additionalProperties": False}},

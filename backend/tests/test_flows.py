@@ -455,7 +455,7 @@ def test_admin_login_link_and_permissions(api, client):
 
 def test_public_config_receipt_and_webhook(api, client):
     cfg = client.get("/api/config").json()
-    assert len(cfg["networks"]) == 10 and cfg["bot"] == "aw_test_bot"
+    assert len(cfg["networks"]) == 11 and cfg["bot"] == "aw_test_bot"
     a = api(600)
     fund(600, "USDT", "3")
     t = a.ok("get", "/api/txs")["items"][0]

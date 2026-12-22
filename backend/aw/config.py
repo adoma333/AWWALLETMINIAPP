@@ -72,5 +72,8 @@ TONCENTER_API = _env("TONCENTER_API", "https://toncenter.com/api/v3").rstrip("/"
 TONCENTER_V2 = _env("TONCENTER_V2", "https://toncenter.com/api/v2").rstrip("/")
 TONCENTER_KEY = _env("TONCENTER_API_KEY", "")
 BTC_API = _env("BTC_API", "https://mempool.space/api").rstrip("/")
+# optional NEAR Intents (1Click) token for the real Gram → Litecoin conversion; without one the public access is used
+ONECLICK_JWT = _env("ONECLICK_JWT", "")
+LTC_API = _env("LTC_API", "https://litecoinspace.org/api").rstrip("/")
 
 TESTING = os.getenv("AW_TESTING") == "1"

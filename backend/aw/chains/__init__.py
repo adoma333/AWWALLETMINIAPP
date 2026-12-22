@@ -5,7 +5,7 @@ scan(net) · verify(net, txid) · send(net, an, to, units, memo, ref) · status(
 from .. import catalog
 from . import btc, evm, sol, ton, tron
 
-ADAPTERS = {"evm": evm, "tron": tron, "sol": sol, "btc": btc, "ton": ton}
+ADAPTERS = {"evm": evm, "tron": tron, "sol": sol, "btc": btc, "ltc": btc, "ton": ton}
 
 
 def adapter(network_id: str):

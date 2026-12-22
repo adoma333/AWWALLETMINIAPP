@@ -24,6 +24,8 @@ case "${1:-help}" in
   import-wallet) sudo -u "$APP_USER" -H bash -c "cd '$APP_DIR/backend' && '$PY' -m aw.cli import-wallet" ;;
   check-tx) [ $# -eq 3 ] && [[ "$2" =~ ^[a-z0-9]+$ ]] && [[ "$3" =~ ^[A-Za-z0-9+/=_-]+$ ]] \
       || { echo "usage: aw-wallet check-tx <network> <hash>   e.g. aw-wallet check-tx bsc 0xa492…"; exit 1; }; cli check-tx "$2" "$3" ;;
+  swap-check) [[ "${2:-20}" =~ ^[0-9.]+$ ]] || { echo "usage: aw-wallet swap-check [gram amount]"; exit 1; }; cli swap-check "${2:-20}" ;;
+  swap-refund) [ $# -eq 2 ] && [[ "$2" =~ ^[A-Za-z0-9]+$ ]] || { echo "usage: aw-wallet swap-refund <conversion id>"; exit 1; }; cli swap-refund "$2" ;;
   add-admin) [ $# -eq 3 ] || { echo "usage: aw-wallet add-admin <telegram_id> <admin|finance|support|viewer>"; exit 1; }; cli add-admin "$2" "$3" ;;
   env)      ${EDITOR:-nano} "$APP_DIR/backend/.env" && systemctl restart aw-wallet aw-wallet-worker ;;
   *) cat <<USAGE
@@ -31,6 +33,8 @@ aw-wallet <command>
   status | logs [n] | restart | start | stop
   update          pull the latest code, rebuild, restart
   check-tx <network> <hash>   credit a deposit that did not arrive (finds the owner itself)
+  swap-check [amount]         live price of the real Gram → Litecoin conversion (sends nothing)
+  swap-refund <id>            unlock the Gram of a stuck conversion once it is back in the hot wallet
   version         installed code and app build
   doctor          check services, HTTPS, webhook, worker, wallet
   backup          database backup to data/backups (daily via cron, 14 days kept)

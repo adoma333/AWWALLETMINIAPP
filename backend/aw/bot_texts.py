@@ -4,6 +4,8 @@ Placeholders use str.format; HTML is allowed (<b>, <code>). Missing keys fall ba
 TEXTS = {
     "en": {
         "earn_matured": "✅ Your {asset} savings matured: {amount} {asset} is back in your wallet, plus {earned} {asset} earned.",
+        "real_swap_done": "✅ Swap complete: <b>{amount} LTC</b> arrived on the Litecoin network for {spent} Gram.",
+        "real_swap_failed": "↩️ The swap of {amount} Gram to Litecoin did not go through. Your Gram is back in your wallet.",
         "autoinvest_done": "🔁 Auto-invest: bought {amount} {asset} for {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Auto-invest {from_asset} → {asset} was skipped. Check your balance; the plan pauses after 3 misses.",
         "request_paid": "💸 {name} paid your request: +{amount} {asset}.",
@@ -69,6 +71,8 @@ TEXTS = {
     },
     "ar": {
         "earn_matured": "✅ انتهت مدة ادخار {asset}: عاد {amount} {asset} إلى محفظتك مع ربح {earned} {asset}.",
+        "real_swap_done": "✅ اكتمل التحويل: وصل <b>{amount} LTC</b> على شبكة Litecoin مقابل {spent} Gram.",
+        "real_swap_failed": "↩️ لم يتم تحويل {amount} Gram إلى لايتكوين، وعاد المبلغ إلى محفظتك.",
         "autoinvest_done": "🔁 الاستثمار التلقائي: تم شراء {amount} {asset} مقابل {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ تم تخطي الاستثمار التلقائي {from_asset} ← {asset}. تحقق من رصيدك؛ تتوقف الخطة بعد 3 محاولات فاشلة.",
         "request_paid": "💸 دفع {name} طلبك: ‎+{amount} {asset}.",
@@ -134,6 +138,8 @@ TEXTS = {
     },
     "ru": {
         "earn_matured": "✅ Срок вклада {asset} истёк: {amount} {asset} вернулись в кошелёк, доход {earned} {asset}.",
+        "real_swap_done": "✅ Обмен завершён: <b>{amount} LTC</b> поступили в сети Litecoin за {spent} Gram.",
+        "real_swap_failed": "↩️ Обмен {amount} Gram на Litecoin не состоялся. Gram возвращены на баланс.",
         "autoinvest_done": "🔁 Автоинвест: куплено {amount} {asset} за {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Автоинвест {from_asset} → {asset} пропущен. Проверьте баланс; после 3 пропусков план встанет на паузу.",
         "request_paid": "💸 {name} оплатил ваш запрос: +{amount} {asset}.",
@@ -199,6 +205,8 @@ TEXTS = {
     },
     "tr": {
         "earn_matured": "✅ {asset} birikiminiz vadesini doldurdu: {amount} {asset} cüzdanınızda, kazanç {earned} {asset}.",
+        "real_swap_done": "✅ Takas tamamlandı: {spent} Gram karşılığında <b>{amount} LTC</b> Litecoin ağında ulaştı.",
+        "real_swap_failed": "↩️ {amount} Gram → Litecoin takası gerçekleşmedi. Gram cüzdanına geri döndü.",
         "autoinvest_done": "🔁 Otomatik yatırım: {spent} {from_asset} karşılığında {amount} {asset} alındı.",
         "autoinvest_failed": "⚠️ {from_asset} → {asset} otomatik yatırımı atlandı. Bakiyenizi kontrol edin; plan 3 başarısızlıktan sonra durur.",
         "request_paid": "💸 {name} isteğinizi ödedi: +{amount} {asset}.",
@@ -264,6 +272,8 @@ TEXTS = {
     },
     "fa": {
         "earn_matured": "✅ پس‌انداز {asset} شما سررسید شد: {amount} {asset} به کیف پول برگشت و {earned} {asset} سود گرفتید.",
+        "real_swap_done": "✅ تبدیل کامل شد: <b>{amount} LTC</b> در شبکه Litecoin در برابر {spent} Gram رسید.",
+        "real_swap_failed": "↩️ تبدیل {amount} Gram به لایت‌کوین انجام نشد و مبلغ به کیف پولت برگشت.",
         "autoinvest_done": "🔁 سرمایه‌گذاری خودکار: {amount} {asset} با {spent} {from_asset} خریده شد.",
         "autoinvest_failed": "⚠️ سرمایه‌گذاری خودکار {from_asset} ← {asset} انجام نشد. موجودی را بررسی کنید؛ پس از ۳ بار طرح متوقف می‌شود.",
         "request_paid": "💸 {name} درخواست شما را پرداخت کرد: ‎+{amount} {asset}.",
@@ -329,6 +339,8 @@ TEXTS = {
     },
     "fr": {
         "earn_matured": "✅ Votre épargne {asset} est arrivée à terme : {amount} {asset} sont de retour, plus {earned} {asset} gagnés.",
+        "real_swap_done": "✅ Échange terminé : <b>{amount} LTC</b> reçus sur le réseau Litecoin pour {spent} Gram.",
+        "real_swap_failed": "↩️ L'échange de {amount} Gram en Litecoin n'a pas abouti. Vos Gram sont de retour dans votre portefeuille.",
         "autoinvest_done": "🔁 Investissement auto : {amount} {asset} achetés pour {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Investissement auto {from_asset} → {asset} ignoré. Vérifiez votre solde ; le plan se met en pause après 3 échecs.",
         "request_paid": "💸 {name} a payé votre demande : +{amount} {asset}.",
@@ -394,6 +406,8 @@ TEXTS = {
     },
     "es": {
         "earn_matured": "✅ Tu ahorro en {asset} venció: {amount} {asset} vuelven a tu billetera, más {earned} {asset} ganados.",
+        "real_swap_done": "✅ Intercambio completado: llegaron <b>{amount} LTC</b> en la red Litecoin por {spent} Gram.",
+        "real_swap_failed": "↩️ El intercambio de {amount} Gram a Litecoin no se realizó. Tus Gram volvieron a tu billetera.",
         "autoinvest_done": "🔁 Inversión automática: compraste {amount} {asset} por {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Se omitió la inversión automática {from_asset} → {asset}. Revisa tu saldo; el plan se pausa tras 3 fallos.",
         "request_paid": "💸 {name} pagó tu solicitud: +{amount} {asset}.",
@@ -459,6 +473,8 @@ TEXTS = {
     },
     "pt": {
         "earn_matured": "✅ Sua poupança em {asset} venceu: {amount} {asset} voltaram à carteira, mais {earned} {asset} de rendimento.",
+        "real_swap_done": "✅ Troca concluída: <b>{amount} LTC</b> chegaram na rede Litecoin por {spent} Gram.",
+        "real_swap_failed": "↩️ A troca de {amount} Gram por Litecoin não foi concluída. Seus Gram voltaram para a carteira.",
         "autoinvest_done": "🔁 Investimento automático: comprou {amount} {asset} por {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Investimento automático {from_asset} → {asset} foi pulado. Verifique o saldo; o plano pausa após 3 falhas.",
         "request_paid": "💸 {name} pagou seu pedido: +{amount} {asset}.",
@@ -524,6 +540,8 @@ TEXTS = {
     },
     "de": {
         "earn_matured": "✅ Ihr {asset}-Sparplan ist fällig: {amount} {asset} sind zurück im Wallet, plus {earned} {asset} Ertrag.",
+        "real_swap_done": "✅ Tausch abgeschlossen: <b>{amount} LTC</b> sind im Litecoin-Netzwerk für {spent} Gram eingegangen.",
+        "real_swap_failed": "↩️ Der Tausch von {amount} Gram in Litecoin hat nicht geklappt. Deine Gram sind zurück in deiner Wallet.",
         "autoinvest_done": "🔁 Sparplan: {amount} {asset} für {spent} {from_asset} gekauft.",
         "autoinvest_failed": "⚠️ Sparplan {from_asset} → {asset} wurde übersprungen. Prüfen Sie Ihr Guthaben; nach 3 Fehlversuchen pausiert der Plan.",
         "request_paid": "💸 {name} hat Ihre Anfrage bezahlt: +{amount} {asset}.",
@@ -589,6 +607,8 @@ TEXTS = {
     },
     "id": {
         "earn_matured": "✅ Tabungan {asset} Anda jatuh tempo: {amount} {asset} kembali ke dompet, plus hasil {earned} {asset}.",
+        "real_swap_done": "✅ Penukaran selesai: <b>{amount} LTC</b> tiba di jaringan Litecoin untuk {spent} Gram.",
+        "real_swap_failed": "↩️ Penukaran {amount} Gram ke Litecoin tidak berhasil. Gram sudah kembali ke dompetmu.",
         "autoinvest_done": "🔁 Investasi otomatis: membeli {amount} {asset} dengan {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Investasi otomatis {from_asset} → {asset} dilewati. Periksa saldo; rencana dijeda setelah 3 kali gagal.",
         "request_paid": "💸 {name} membayar permintaan Anda: +{amount} {asset}.",
@@ -654,6 +674,8 @@ TEXTS = {
     },
     "hi": {
         "earn_matured": "✅ आपकी {asset} बचत पूरी हुई: {amount} {asset} वॉलेट में वापस, साथ में {earned} {asset} कमाई।",
+        "real_swap_done": "✅ स्वैप पूरा: {spent} Gram के बदले <b>{amount} LTC</b> Litecoin नेटवर्क पर पहुँचे।",
+        "real_swap_failed": "↩️ {amount} Gram से Litecoin स्वैप नहीं हो सका। आपके Gram वॉलेट में वापस आ गए हैं।",
         "autoinvest_done": "🔁 ऑटो-निवेश: {spent} {from_asset} में {amount} {asset} खरीदे गए।",
         "autoinvest_failed": "⚠️ ऑटो-निवेश {from_asset} → {asset} छोड़ा गया। बैलेंस जाँचें; 3 बार चूकने पर योजना रुक जाती है।",
         "request_paid": "💸 {name} ने आपका अनुरोध भुगतान किया: +{amount} {asset}।",
@@ -719,6 +741,8 @@ TEXTS = {
     },
     "zh": {
         "earn_matured": "✅ 您的 {asset} 理财已到期：{amount} {asset} 已返回钱包，另获收益 {earned} {asset}。",
+        "real_swap_done": "✅ 兑换完成：{spent} Gram 已换成 <b>{amount} LTC</b>，并已在 Litecoin 网络到账。",
+        "real_swap_failed": "↩️ {amount} Gram 兑换 Litecoin 未成功，Gram 已退回钱包。",
         "autoinvest_done": "🔁 定投：已用 {spent} {from_asset} 买入 {amount} {asset}。",
         "autoinvest_failed": "⚠️ 定投 {from_asset} → {asset} 本次未执行。请检查余额；连续 3 次失败后计划将暂停。",
         "request_paid": "💸 {name} 已支付您的收款请求：+{amount} {asset}。",
@@ -784,6 +808,8 @@ TEXTS = {
     },
     "uk": {
         "earn_matured": "✅ Строк вкладу {asset} завершився: {amount} {asset} повернулися в гаманець, дохід {earned} {asset}.",
+        "real_swap_done": "✅ Обмін завершено: <b>{amount} LTC</b> надійшли в мережі Litecoin за {spent} Gram.",
+        "real_swap_failed": "↩️ Обмін {amount} Gram на Litecoin не відбувся. Gram повернуто до гаманця.",
         "autoinvest_done": "🔁 Автоінвест: куплено {amount} {asset} за {spent} {from_asset}.",
         "autoinvest_failed": "⚠️ Автоінвест {from_asset} → {asset} пропущено. Перевірте баланс; після 3 пропусків план стане на паузу.",
         "request_paid": "💸 {name} оплатив ваш запит: +{amount} {asset}.",
@@ -849,6 +875,8 @@ TEXTS = {
     },
     "uz": {
         "earn_matured": "✅ {asset} jamg'armangiz muddati tugadi: {amount} {asset} hamyonga qaytdi, daromad {earned} {asset}.",
+        "real_swap_done": "✅ Almashtirish tugadi: {spent} Gram evaziga <b>{amount} LTC</b> Litecoin tarmog'ida keldi.",
+        "real_swap_failed": "↩️ {amount} Gramni Litecoin'ga almashtirish amalga oshmadi. Gram hamyoningizga qaytdi.",
         "autoinvest_done": "🔁 Avto-investitsiya: {spent} {from_asset} evaziga {amount} {asset} sotib olindi.",
         "autoinvest_failed": "⚠️ {from_asset} → {asset} avto-investitsiyasi o'tkazib yuborildi. Balansni tekshiring; 3 marta o'tkazilsa reja to'xtaydi.",
         "request_paid": "💸 {name} so'rovingizni to'ladi: +{amount} {asset}.",

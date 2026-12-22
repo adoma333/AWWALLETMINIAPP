@@ -152,6 +152,7 @@ html[lang='ar'] .btn, html[lang='fa'] .btn { font-family: var(--f-body); letter-
   color: var(--ember); white-space: nowrap; line-height: 1.5; }
 .pill.g { background: rgba(61, 220, 151, .12); color: var(--ok); } .pill.r { background: rgba(255, 107, 94, .12); color: var(--bad); }
 .pill.n { background: var(--s2); color: var(--bone); } .pill.b { background: rgba(0, 152, 234, .15); color: var(--blue); } .pill.y { background: rgba(255, 194, 74, .13); color: var(--gold); }
+.pill.new-tag { margin-inline-start: 6px; padding: 1px 7px; font-size: 10px; font-weight: 750; vertical-align: 1px; }
 .pill.lg { font-size: 13px; padding: 4px 12px; }
 .badge-z { display: inline-flex; align-items: center; gap: 4px; font: 700 10.5px var(--f-disp); color: var(--gold); letter-spacing: .04em; }
 

@@ -97,6 +97,8 @@ DEFAULTS: dict = {
         "refresh_sec": 15,                    # live price refresh (the slow aggregator source is polled every 2 min)
         "price_mode": "best_for_platform",    # median | best_for_platform | best_for_user
         "inventory_guard": True,              # block swaps that would exceed hot-wallet inventory
+        "real_ton_ltc": True,                 # Gram → Litecoin is really exchanged on-chain (realswap.py), not only in the ledger
+        "backed_only": ["LTC"],               # coins never sold from the ledger beyond what the hot wallet really holds
         "max_net_exposure_usd": {},           # {asset: usd} optional caps
     },
     "transfers": {

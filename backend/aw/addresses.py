@@ -40,15 +40,25 @@ def _sol(addr: str) -> str:
     return a
 
 
+# bech32 prefix, P2PKH version byte, P2SH version byte. Litecoin's old "3…" P2SH form is refused on purpose: it cannot be
+# told apart from a Bitcoin address (the modern form of the same address starts with M).
+UTXO_PARAMS = {"btc": ("bc", 0x00, 0x05), "ltc": ("ltc", 0x30, 0x32)}
+
+
 def btc_script(addr: str) -> bytes:
-    """scriptPubKey for any mainnet Bitcoin address type."""
+    return utxo_script("btc", addr)
+
+
+def utxo_script(kind: str, addr: str) -> bytes:
+    """scriptPubKey for any mainnet Bitcoin / Litecoin address type."""
     from bip_utils import Base58Decoder, SegwitBech32Decoder
 
+    hrp, p2pkh, p2sh = UTXO_PARAMS[kind]
     a = addr.strip()
     low = a.lower()
-    if low.startswith("bc1"):
+    if low.startswith(hrp + "1"):
         try:
-            ver, prog = SegwitBech32Decoder.Decode("bc", low)
+            ver, prog = SegwitBech32Decoder.Decode(hrp, low)
         except Exception:
             raise AppError("bad_address")
         if ver == 0 and len(prog) in (20, 32):
@@ -62,17 +72,17 @@ def btc_script(addr: str) -> bytes:
         raise AppError("bad_address")
     if len(raw) != 21:
         raise AppError("bad_address")
-    if raw[0] == 0x00:   # P2PKH
+    if raw[0] == p2pkh:
         return bytes([0x76, 0xA9, 0x14]) + raw[1:] + bytes([0x88, 0xAC])
-    if raw[0] == 0x05:   # P2SH
+    if raw[0] == p2sh:
         return bytes([0xA9, 0x14]) + raw[1:] + bytes([0x87])
     raise AppError("bad_address")
 
 
-def _btc(addr: str) -> str:
-    btc_script(addr)
+def _utxo(kind: str, addr: str) -> str:
+    utxo_script(kind, addr)
     a = addr.strip()
-    return a.lower() if a.lower().startswith("bc1") else a
+    return a.lower() if a.lower().startswith(UTXO_PARAMS[kind][0] + "1") else a
 
 
 def _ton(addr: str) -> str:
@@ -90,7 +100,7 @@ def _ton(addr: str) -> str:
     return parsed.to_string(True, True, bounceable)
 
 
-VALIDATORS = {"evm": _evm, "tron": _tron, "sol": _sol, "btc": _btc, "ton": _ton}
+VALIDATORS = {"evm": _evm, "tron": _tron, "sol": _sol, "btc": lambda a: _utxo("btc", a), "ltc": lambda a: _utxo("ltc", a), "ton": _ton}
 
 
 def normalize(family: str, addr: str) -> str:

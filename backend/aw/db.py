@@ -171,7 +171,7 @@ SCHEMA = [
     );
 
     CREATE TABLE IF NOT EXISTS networks (
-        id TEXT PRIMARY KEY,          -- tron | ton | bsc | eth | sol | polygon | arbitrum | base | btc | avax
+        id TEXT PRIMARY KEY,          -- tron | ton | bsc | eth | sol | polygon | arbitrum | base | btc | ltc | avax
         name TEXT NOT NULL, short TEXT, kind TEXT NOT NULL, chain_id INTEGER, native_asset TEXT,
         icon TEXT, color TEXT,
         enabled INTEGER NOT NULL DEFAULT 1, deposit_enabled INTEGER NOT NULL DEFAULT 1, withdraw_enabled INTEGER NOT NULL DEFAULT 1,
@@ -234,7 +234,7 @@ SCHEMA = [
     -- ── chain layer ──
     CREATE TABLE IF NOT EXISTS hd_index (family TEXT PRIMARY KEY, next_index INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS deposit_addresses (
-        user_id INTEGER NOT NULL, family TEXT NOT NULL,   -- evm | tron | sol | btc | ton
+        user_id INTEGER NOT NULL, family TEXT NOT NULL,   -- evm | tron | sol | btc | ltc | ton
         address TEXT NOT NULL, memo TEXT, hd_index INTEGER, created_at INTEGER,
         watch_until INTEGER DEFAULT 0,          -- scanned frequently until (user opened deposit screen / recent activity)
         PRIMARY KEY (user_id, family)
@@ -537,6 +537,17 @@ SCHEMA = [
         id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT, asset TEXT NOT NULL, total TEXT NOT NULL, people INTEGER,
         status TEXT NOT NULL, created_at INTEGER
     );
+    """,
+    """
+    -- btc_utxos holds every Bitcoin-like chain: btc | ltc
+    ALTER TABLE btc_utxos ADD COLUMN network TEXT NOT NULL DEFAULT 'btc';
+    -- real on-chain conversions (realswap.py): queued | sending | sent | done | refunded | stuck
+    CREATE TABLE IF NOT EXISTS conversions (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, amount_in TEXT NOT NULL, send TEXT NOT NULL, quoted_out TEXT NOT NULL,
+        min_out TEXT, amount_out TEXT, volume_usd TEXT, status TEXT NOT NULL, deposit_address TEXT, deposit_memo TEXT,
+        out_ref TEXT UNIQUE, error TEXT, sent_at INTEGER, created_at INTEGER, updated_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS ix_conversions_status ON conversions(status);
     """,
 ]
 

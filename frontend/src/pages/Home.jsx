@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon, { CoinIcon } from '../components/Icon';
 import Promo from '../components/Promo';
-import { Avatar, HeadBtn, Li, Pill, Sheet, Skeleton, SkeletonList, Spark, Switch } from '../components/ui';
+import { Avatar, HeadBtn, Li, NewTag, Pill, Sheet, Skeleton, SkeletonList, Spark, Switch } from '../components/ui';
 import { amt, fiat, pct, timeAgo } from '../format';
 import { useI18n } from '../i18n';
 import { go } from '../router';
@@ -66,7 +66,7 @@ export default function Home() {
   const assets = useMemo(() => {
     const list = [...(wallet?.assets || [])];
     list.sort((a, b) => Number(b.value_usd) - Number(a.value_usd) || (a.sort ?? 0) - (b.sort ?? 0));
-    return list.filter((a) => (shown ? shown.includes(a.id) : (Number(a.value_usd) > 0 || ['USDT', 'TON', 'BTC', 'ETH'].includes(a.id)))
+    return list.filter((a) => (shown ? shown.includes(a.id) : (Number(a.value_usd) > 0 || ['USDT', 'TON', 'BTC', 'ETH', 'LTC'].includes(a.id)))
       && (!hideSmall || Number(a.value_usd) >= 1 || Number(a.available) === 0 && !shown));
   }, [wallet, hideSmall, shown]);
   const total = Number(wallet?.total_usd || 0);
@@ -83,7 +83,7 @@ export default function Home() {
     const r = parseScan(raw);
     if (!r) return;
     if (r.route) go(r.route);
-    else go(`/withdraw?address=${encodeURIComponent(r.address)}${r.network ? `&network=${r.network}` : ''}${r.memo ? `&memo=${encodeURIComponent(r.memo)}` : ''}`);
+    else go(`/withdraw?address=${encodeURIComponent(r.address)}${r.network ? `&network=${r.network}` : ''}${r.asset ? `&asset=${r.asset}` : ''}${r.amount ? `&amount=${r.amount}` : ''}${r.memo ? `&memo=${encodeURIComponent(r.memo)}` : ''}`);
   };
 
   const actions = [
@@ -163,7 +163,7 @@ export default function Home() {
             return (
               <button key={a.id} type="button" className="li" onClick={() => go(`/asset/${a.id}`)}>
                 <CoinIcon asset={a.id} size={40} />
-                <span className="grow"><b>{a.id}</b><small>{a.name} <span className={ch >= 0 ? 'ok' : 'bad'} dir="ltr">{pct(ch)}</span></small></span>
+                <span className="grow"><b>{a.id}<NewTag badges={a.badges} /></b><small>{a.name} <span className={ch >= 0 ? 'ok' : 'bad'} dir="ltr">{pct(ch)}</span></small></span>
                 <Spark points={a.spark} price={a.usd} w={54} h={24} up={ch >= 0} />
                 <span className="r" style={{ minWidth: 86 }} dir="ltr">
                   <b>{hidden ? '•••' : amt(bal, a.display)}</b><small>{hidden ? '•••' : fiat(a.value_usd)}</small>

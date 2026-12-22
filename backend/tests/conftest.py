@@ -20,7 +20,7 @@ from aw import catalog, config, db, keys, settings, tg  # noqa: E402
 
 TEST_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
-PRICES = {"USDT": "1", "USDC": "1", "BTC": "60000", "ETH": "3000", "TON": "5", "BNB": "600", "SOL": "150", "TRX": "0.25",
+PRICES = {"USDT": "1", "USDC": "1", "BTC": "60000", "LTC": "100", "ETH": "3000", "TON": "5", "BNB": "600", "SOL": "150", "TRX": "0.25",
           "POL": "0.5", "AVAX": "30", "ARB": "0.8", "DAI": "1", "FDUSD": "1", "DOGE": "0.12", "XRP": "0.6", "LINK": "15",
           "UNI": "8", "CAKE": "2", "SHIB": "0.00002", "PEPE": "0.00001", "NOT": "0.008", "DOGS": "0.0005"}
 

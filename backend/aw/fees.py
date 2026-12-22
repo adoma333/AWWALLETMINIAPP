@@ -121,11 +121,13 @@ def quote(kind: str, user: dict, asset: str, amount=None, network: str | None = 
     base_pct, base_fixed_asset, min_fee, max_fee, rule = ZERO, ZERO, ZERO, ZERO, None
     price = prices.usd(asset) if asset else ZERO
 
+    network_cost = False
     if kind == "withdraw":
         an = db.one("SELECT * FROM asset_networks WHERE asset=? AND network=?", (asset, network))
         if an:
             base_fixed_asset = D(an["withdraw_fee"])
             base_pct = D(an["withdraw_fee_pct"])
+            network_cost = network == "ltc" and an.get("fee_mode") == "dynamic"
             if an.get("fee_mode") == "dynamic":
                 est = D(db.val("SELECT value FROM scan_state WHERE key=?", (f"gasusd:{network}:{asset}",), "0"))
                 if est > 0 and price > 0:
@@ -154,6 +156,8 @@ def quote(kind: str, user: dict, asset: str, amount=None, network: str | None = 
     # discounts stack multiplicatively; a 100 % promo or voucher makes it free
     mult = (1 - discount / 100) * (1 - promo_d / 100) * (1 - voucher_d / 100)
     mult = max(ZERO, mult)
+    if network_cost:  # the miners' fee itself (well under a cent), paid out of the same coins: nothing to discount, no voucher burnt
+        mult, voucher, promo = Decimal(1), None, None
     pct = base_pct * mult
     fee = None
     if amount is not None:

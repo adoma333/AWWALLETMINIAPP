@@ -39,7 +39,7 @@ function SendHub({ query }) {
     const r = parseScan(await scanQr(t('scan')));
     if (!r) return;
     if (r.route) go(r.route);
-    else go(`/withdraw?address=${encodeURIComponent(r.address)}${r.network ? `&network=${r.network}` : ''}${withAsset}`);
+    else go(`/withdraw?address=${encodeURIComponent(r.address)}${r.network ? `&network=${r.network}` : ''}${withAsset || (r.asset ? `&asset=${r.asset}` : '')}${r.amount ? `&amount=${r.amount}` : ''}`);
   };
   const people = (recent || []).slice(0, 8);
   return (

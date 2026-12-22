@@ -257,7 +257,7 @@ function TokenModal({ t, feesOnly, close, done }) {
 function AddToken({ data, close, done }) {
   const [f, setF] = useState({ asset: data.assets[0]?.id, network: data.networks[0]?.id, contract: '', decimals: 18, min_deposit: '0', min_withdraw: '0', withdraw_fee: '0' });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
-  const presets = { tron: 6, ton: 9, sol: 6, btc: 8 };
+  const presets = { tron: 6, ton: 9, sol: 6, btc: 8, ltc: 8 };
   return (
     <Modal title="List a token on a network" onClose={close}>
       <div className="form2">

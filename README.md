@@ -51,7 +51,7 @@ A database backup runs every day at 03:17 and is kept for 14 days. **To restore 
 **Wallet**
 - One HD master seed (BIP-39/44/84) with a personal deposit address per user.
 - Each user has **one EVM address shared by every EVM chain**: Ethereum, BNB Chain, Polygon, Arbitrum, Base and Avalanche, plus OP Mainnet, Linea, Scroll, Unichain, opBNB, Mantle, Gnosis, Sonic and Cronos.
-- Users also get TRON, Solana, Bitcoin (SegWit) and a **personal TON address** (no memo needed).
+- Users also get TRON, Solana, Bitcoin (SegWit), Litecoin (SegWit) and a **personal TON address** (no memo needed).
 - The 9 newer EVM chains are seeded **switched off**. Run *Admin → Coins & networks → Networks → Verify*, which reads the chain id and each token's symbol and decimals from the chain, then make a small test deposit and switch the chain on.
 - Native coins and major tokens (USDT, USDC, DAI, FDUSD and more) are listed on every network where they exist.
 - Unknown tokens are detected, held, and credited automatically once the admin lists the contract.
@@ -74,6 +74,8 @@ A database backup runs every day at 03:17 and is kept for 14 days. **To restore 
 - Best-for-platform price from Binance, OKX, Bybit, KuCoin and CoinGecko, with a deviation guard.
 - Spread controlled by the admin.
 - Inventory guard.
+
+- **Gram → Litecoin is a real on-chain exchange** (NEAR Intents): the Gram is sent out, native LTC arrives in the Litecoin hot wallet, and the user is credited with exactly what arrived. No platform margin. `aw-wallet swap-check 20` shows the live price without sending anything.
 
 **P2P**
 - Escrow, payment windows, and seller terms with counterparty conditions (verified phone, minimum orders, account age).

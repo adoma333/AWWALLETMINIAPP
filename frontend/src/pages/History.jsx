@@ -130,7 +130,7 @@ function TxDetail({ id }) {
     const iv = setInterval(() => { load(); }, 6000);
     return () => clearInterval(iv);
   }, [live, id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (x && !live && x.type === 'withdraw') loadWallet(); }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (x && !live && (x.type === 'withdraw' || x.meta?.real)) loadWallet(); }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <Page title={t('tx_details')}><Empty icon="alert" title={errText(t, err)} /></Page>;
   if (!x) return <Page title={t('tx_details')}><Skeleton h={160} r={22} /><Skeleton h={220} r={22} /></Page>;
   const net = config?.networks?.find((n) => n.id === x.network);
@@ -140,7 +140,14 @@ function TxDetail({ id }) {
   const conf = x.meta?.confirmations;
   const need = x.meta?.required || net?.confirmations;
   let steps = null;
-  if (x.type === 'withdraw' && w) {
+  if (x.type === 'swap' && x.meta?.real) {
+    const ok = x.status === 'completed';
+    steps = [
+      { title: t('step_requested'), sub: hm(x.created_at), state: 'done' },
+      { title: t('step_on_chain'), sub: '', state: failed ? 'fail' : ok ? 'done' : 'now' },
+      { title: t('step_credited'), sub: ok ? hm(x.updated_at) : '', state: ok ? 'done' : '' },
+    ];
+  } else if (x.type === 'withdraw' && w) {
     const ws = w.status;
     const order = ['review', 'approved', 'processing', 'broadcast', 'completed'];
     const at = order.indexOf(ws === 'stuck' ? 'broadcast' : ws);
@@ -170,7 +177,7 @@ function TxDetail({ id }) {
       <div className="col center g4" style={{ padding: '6px 0' }}>
         <CoinIcon asset={x.type === 'swap' ? x.asset2 : x.asset} size={56} network={x.network} />
         {x.type === 'swap'
-          ? <span className="mid" style={{ marginTop: 6, fontSize: 24 }} dir="ltr">{amt(x.amount)} {x.asset} → <span className="ok">{amt(x.amount2)} {x.asset2}</span></span>
+          ? <span className="mid" style={{ marginTop: 6, fontSize: 24 }} dir="ltr">{amt(x.amount)} {x.asset} → <span className="ok">{x.status === 'processing' ? '≈ ' : ''}{amt(x.amount2)} {x.asset2}</span></span>
           : <span className={`mid ${incoming ? 'ok' : ''}`} style={{ marginTop: 6 }} dir="ltr">{incoming ? '+' : '−'}{amt(x.amount)} {x.asset}</span>}
         <span className="dim" style={{ fontSize: 13 }} dir="ltr">{x.usd_value ? `≈ ${fiat(x.usd_value)} · ` : ''}{dateTime(x.created_at)}</span>
         <span style={{ marginTop: 4 }}>{st === 'processing' && conf != null && need
