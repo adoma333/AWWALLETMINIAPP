@@ -6,4 +6,6 @@
     <string name="update_body">Zohra Wallet %1$s is ready to install.</string>
     <string name="update_now">Update</string>
     <string name="later">Later</string>
+    <string name="webview_title">Update Android System WebView</string>
+    <string name="webview_body">Your phone uses an old version of the Android component that shows this app. Update it for free so every screen looks and works right.</string>
 </resources>

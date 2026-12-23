@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCb;
     private PermissionRequest pendingPermission;
     private long lastBack;
+    private boolean pageGone;
+    private static long lastGone;
 
     private String server() {
         return BuildConfig.SERVER_URL.replaceAll("/+$", "");
@@ -95,7 +97,12 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                recreate(); // low memory: Android stopped the page, show it again instead of closing the app
+                // Android stopped the page (low memory): start it again instead of closing the app or staying black
+                long now = System.currentTimeMillis();
+                if (now - lastGone < 10_000) return false; // twice in a row: the page can not run on this device
+                lastGone = now;
+                pageGone = true;
+                recreate();
                 return true;
             }
         });
@@ -135,9 +142,10 @@ public class MainActivity extends Activity {
 
         web.setDownloadListener((url, ua, cd, mime, len) -> openExternal(url));
 
-        if (state != null) web.restoreState(state);
-        else web.loadUrl(server() + "/");
+        // a saved state can be empty (the app was stopped before the first page): that must not leave a black screen
+        if (state == null || web.restoreState(state) == null) web.loadUrl(server() + "/");
         checkUpdate();
+        checkWebView();
     }
 
     private void openExternal(String url) {
@@ -178,6 +186,23 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** Android draws the wallet with "Android System WebView". A very old one shows it with broken spacing: offer the update. */
+    private void checkWebView() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return;
+        android.content.pm.PackageInfo p = WebView.getCurrentWebViewPackage();
+        if (p == null || p.versionName == null) return;
+        int major;
+        try {
+            major = Integer.parseInt(p.versionName.split("\\.")[0]);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        if (major >= 90) return;
+        new AlertDialog.Builder(this).setTitle(R.string.webview_title).setMessage(R.string.webview_body)
+                .setPositiveButton(R.string.update_now, (d, w) -> openExternal("https://play.google.com/store/apps/details?id=" + p.packageName))
+                .setNegativeButton(R.string.later, null).show();
+    }
+
     private static int code(String v) {
         String[] p = v.split("\\.");
         try {
@@ -212,7 +237,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        if (!pageGone) web.saveState(out);
     }
 
     @Override
