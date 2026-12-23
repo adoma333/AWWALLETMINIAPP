@@ -3,6 +3,7 @@
   init-wallet              generate a new 24-word master seed (printed ONCE — write it down offline)
   import-wallet            import an existing 24-word seed (read from stdin)
   hot-wallets              show the hot-wallet (treasury) address of every network family
+  balances [--all]         what our addresses really hold on every blockchain (read-only)
   release-key              the two GitHub secrets for building the apps (ZOHRA_URL, ZOHRA_RELEASE_KEY)
   add-admin <id> <role>    grant panel access (admin | finance | support | viewer)
   ledger-audit             verify every balance against the journal
@@ -54,6 +55,15 @@ def main(argv: list[str]) -> int:
         for fam, addr in treasury.hot_addresses().items():
             print(f"{fam:5} {addr}")
         return 0
+    if cmd == "balances":
+        from . import onchain
+
+        if not keys.has_master():
+            print("No master wallet on this server yet.")
+            return 1
+        r = onchain.report("--all" in args)
+        print(onchain.text(r))
+        return 2 if r["unknown"] else 0
     if cmd == "add-admin":
         uid, role = int(args[0]), args[1]
         db.x("INSERT INTO admins(user_id, role, created_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET role=excluded.role", (uid, role, db.now()))
