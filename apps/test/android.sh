@@ -12,9 +12,11 @@ adb logcat -G 16M || true; adb logcat -c || true
 adb shell dumpsys webviewupdate | grep -i "current webview" || true
 # an old emulator has an old WebView: the app must say so, and "Later" closes the message
 later() { echo "$T" | grep -q 'System WebView' || return 0; echo "the app offers the WebView update"; shot webview-notice; adb shell input keyevent KEYCODE_BACK; sleep 2; }
+# a "<system app> isn't responding" window of a busy emulator would cover ours (our own crashes are read from the log)
+adb shell settings put global hide_error_dialogs 1; adb shell am force-stop com.google.android.apps.nexuslauncher || true
 adb install -r "$APK"
 adb shell am start -W -n $PKG/.MainActivity
-wait_for 'Telegram|Google' 60; alive open; sleep 3; shot online
+wait_for 'Continue with Telegram' 60; alive open; sleep 3; shot online
 adb shell input keyevent KEYCODE_BACK; sleep 1; alive "back once"
 adb shell am force-stop $PKG
 adb shell svc wifi disable; adb shell svc data disable; sleep 4
@@ -23,10 +25,10 @@ wait_for 'No connection|لا يوجد اتصال' 15; shot offline
 adb shell svc wifi enable; adb shell svc data enable; sleep 10
 B="$(adb exec-out cat /sdcard/u.xml | grep -oE 'text="(Try again|إعادة المحاولة)"[^>]*bounds="[^"]+"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')"
 read -r X1 Y1 X2 Y2 <<< "$B"
-for _ in 1 2 3 4 5 6; do adb shell input tap $(((X1 + X2) / 2)) $(((Y1 + Y2) / 2)); sleep 5; texts | grep -qE 'Telegram|Google' && break; done
-wait_for 'Telegram|Google' 10; shot back-online
+for _ in 1 2 3 4 5 6; do adb shell input tap $(((X1 + X2) / 2)) $(((Y1 + Y2) / 2)); sleep 5; texts | grep -qE 'Continue with Telegram' && break; done
+wait_for 'Continue with Telegram' 10; shot back-online
 adb install -r "$APK"; adb shell am start -W -n $PKG/.MainActivity; sleep 5; alive "after an update"
 # turned off by Android in the background and opened again: the wallet must come back, never a black screen
-adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am kill $PKG; adb shell am start -W -n $PKG/.MainActivity; wait_for 'Telegram|Google' 20; shot after-kill
-if adb logcat -d | grep -E "FATAL EXCEPTION" -A8 | grep -q "$PKG"; then echo "::error::crash in the log"; exit 1; fi
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am kill $PKG; adb shell am start -W -n $PKG/.MainActivity; wait_for 'Continue with Telegram' 20; shot after-kill
+if adb logcat -d | grep -E "FATAL EXCEPTION|ANR in" -A8 | grep -q "$PKG"; then echo "::error::crash in the log"; exit 1; fi
 echo "ok  android"

@@ -61,6 +61,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          cores: 4
+          ram-size: 4096M
           script: bash apps/test/android.sh test.apk shots
       - uses: actions/upload-artifact@v4
         if: always()

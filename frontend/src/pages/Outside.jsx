@@ -144,6 +144,7 @@ export default function Outside({ onSignedIn }) {
         <>
           {browser && tgLink && <QR value={tgLink} size={210} logo={<ZMark size={40} />} />}
           <div className="col g12">
+            {!config && <div className="prog indet" style={{ width: 170, alignSelf: 'center' }}><i /></div>}
             {browser && tgLink && <Btn w icon="telegram" onClick={() => openOutside(tgLink)}>{t('open_in_telegram')}</Btn>}
             {bot && <Btn w kind={browser ? 's' : 'p'} className={browser ? '' : 'tg-btn'} icon="telegram" onClick={() => start('telegram')}>{t(browser ? 'signin_in_browser' : 'signin_telegram')}</Btn>}
             {google && !shell && <GoogleButton clientId={google} onCredential={onGoogle} />}

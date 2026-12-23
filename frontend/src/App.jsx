@@ -189,7 +189,13 @@ export default function App() {
       const first = detectLang();
       // everything independent starts at once: language, public settings, the Telegram sign-in
       const langP = switchLang(first);
-      const cfgP = api.get('/api/config').then((cfg) => { cfgRef.current = cfg; setConfig(cfg); applyBrand(cfg.branding); return cfg; }).catch(() => null);
+      const loadCfg = () => api.get('/api/config').then((cfg) => { cfgRef.current = cfg; setConfig(cfg); applyBrand(cfg.branding); return cfg; });
+      const cfgP = loadCfg().catch(() => {
+        // a short cut at the first second (tunnel, server restarting) must not leave a screen without its buttons
+        const again = (n) => setTimeout(() => loadCfg().catch(() => again(n + 1)), Math.min(1500 * 2 ** n, 15000));
+        again(0);
+        return null;
+      });
       const authP = inTelegram ? api.post('/api/auth') : null;
       // last known balances render the home screen instantly; fresh numbers replace them a moment later
       try { const c = JSON.parse(localStorage.getItem(WKEY) || 'null'); if (c) { setWallet(c); setFx(c.fx); } } catch { /* */ }

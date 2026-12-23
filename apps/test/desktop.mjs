@@ -47,6 +47,7 @@ await run('online', 9333, [], async (page) => {
   if (!r.url.startsWith(server)) throw new Error(`wrong page ${r.url}`);
   if (r.bridge !== 'string' || !r.ua.includes('ZohraApp/')) throw new Error('the app bridge is missing');
   if (r.node !== 'undefinedundefined') throw new Error('Node is reachable from the page');
+  if (!/Telegram/.test(r.text.replace('as in Telegram', ''))) throw new Error('the sign-in button is missing');
   if (r.wide > 1) throw new Error(`the page is ${r.wide}px too wide`);
 });
 await run('offline', 9334, ['--host-resolver-rules=MAP * ~NOTFOUND'], async (page) => {
