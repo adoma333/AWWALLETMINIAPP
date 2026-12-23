@@ -73,7 +73,7 @@ export default function Referral() {
         <>
           <div className="h2"><span>{t('leaderboard')}</span></div>
           <div className="list">
-            {board.map((b, i) => <Li key={i} lead={<b className={`disp ${i < 3 ? 'gold' : 'dim'}`} style={{ width: 22, textAlign: 'center' }}>{i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</b>}
+            {board.map((b, i) => <Li key={i} lead={<b className={`disp ${i < 3 ? 'gold' : 'dim'}`} style={{ width: 22, textAlign: 'center' }}>{i < 3 ? <Icon name="medal" size={20} style={{ color: ['#FFC24A', '#C9CDD4', '#D08A4E'][i] }} /> : i + 1}</b>}
               av={<Avatar src={b.photo} name={b.name} size={34} seed={b.name} />} title={b.name} sub={t('n_friends', { n: b.friends })} right={<b dir="ltr">{fiat(b.earned_usd)}</b>} />)}
           </div>
         </>

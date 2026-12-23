@@ -36,7 +36,7 @@ const NAV = [
   ['fees', 'Fees & VIP', '%', 'view', Fees],
   ['settings', 'Settings', '⚙', 'view', Settings],
   ['icons', 'Icons & media', '▣', 'view', Ops, { tab: 'icons' }],
-  ['broadcast', 'Broadcast', '📣', 'content', Ops, { tab: 'broadcast' }],
+  ['broadcast', 'Broadcast', '◉', 'content', Ops, { tab: 'broadcast' }],
   ['admins', 'Team', '♛', 'view', Ops, { tab: 'admins' }],
   ['apps', 'Apps & downloads', '⬇', 'settings', Ops, { tab: 'apps' }],
   ['audit', 'Audit log', '≡', 'view', Ops, { tab: 'audit' }],

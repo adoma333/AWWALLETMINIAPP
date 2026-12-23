@@ -23,7 +23,7 @@ export default function Onboarding() {
           <Avatar src={me?.photo} name={me?.first_name || me?.name} size={96} />
           <span style={{ position: 'absolute', insetInlineEnd: -4, bottom: -4 }}><ZMark size={34} /></span>
         </div>
-        <div className="h" style={{ fontSize: 27 }}>{t('welcome_name', { name: me?.first_name || me?.name || '' })} 👋</div>
+        <div className="h" style={{ fontSize: 27 }}>{t('welcome_name', { name: me?.first_name || me?.name || '' })}</div>
         <div className="dim" style={{ fontSize: 14.5, maxWidth: 290 }}>{t('welcome_ready')}</div>
       </div>
       <div className="list">

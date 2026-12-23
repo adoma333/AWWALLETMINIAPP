@@ -28,7 +28,7 @@ function Disputes() {
   return (
     <Card right={<Tabs value={st} onChange={setSt} items={[['open', 'Open'], ['all', 'All']]} />}>
       {error && <Loading error={error} reload={reload} />}
-      <Table rows={data?.items} onRow={(r) => go('p2p/order/' + r.order_id)} empty="No open appeals 🎉" cols={[
+      <Table rows={data?.items} onRow={(r) => go('p2p/order/' + r.order_id)} empty="No open appeals " cols={[
         ['Opened', (r) => fmtAgo(r.created_at)], ['Order', (r) => r.order_id], ['Amount', (r) => `${num(r.amount)} ${r.asset}`, 'r'],
         ['Fiat', (r) => `${num(r.fiat_amount, 2)} ${r.fiat}`, 'r'], ['Reason', (r) => r.reason], ['By', (r) => (r.opened_by === r.buyer_id ? 'buyer' : 'seller')],
         ['Status', (r) => <Status s={r.status} />],
@@ -132,7 +132,7 @@ function Order({ oid }) {
       {st && <>
         <div><span>Completed orders</span><b>{st.orders}</b></div>
         <div><span>30d completion</span><b>{st.completion_pct ?? '—'}%</b></div>
-        <div><span>Reviews</span><b>👍 {st.positive} · 👎 {st.negative}</b></div>
+        <div><span>Reviews</span><b>{st.positive} · {st.negative}</b></div>
       </>}
     </div>
   );
@@ -165,7 +165,7 @@ function Order({ oid }) {
           </div>
         </Card>
       )}
-      <Card title="Order chat" right={<ActBtn small run={async () => setSummary((await post(`/p2p/orders/${oid}/summarize`)).summary)} ok="">✨ AI summary</ActBtn>}>
+      <Card title="Order chat" right={<ActBtn small run={async () => setSummary((await post(`/p2p/orders/${oid}/summarize`)).summary)} ok="">AI summary</ActBtn>}>
         {summary && <div className="alert info pre">{summary}</div>}
         <div className="chat">
           {(o.messages || []).map((m) => (

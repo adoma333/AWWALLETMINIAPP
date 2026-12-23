@@ -13,7 +13,7 @@ export function voucherTitle(t, v) {
   const n = v.uses_left ?? v.uses ?? 1;
   return v.kind === 'fee_free' ? t('voucher_fee_free', { n }) : t('voucher_discount', { pct: v.value, n });
 }
-export const kindsText = (t, kinds) => (kinds || []).map((k) => t(`kind_${k}`)).join(', ');
+export const kindsText = (t, kinds) => (kinds || []).filter((k) => !k.startsWith('p2p')).map((k) => t(`kind_${k}`)).join(', ');
 const MISSION_ICON = { deposit: 'down', swap: 'swap', referral: 'users', transfer: 'send', p2p: 'p2p', gift: 'gift', withdraw: 'up', earn: 'percent', kyc: 'idCard', phone: 'phone' };
 const MISSION_COLOR = { deposit: 'green', swap: 'ember', referral: 'violet', transfer: 'blue', p2p: 'teal', gift: 'pink', withdraw: 'indigo', earn: 'gold', kyc: 'blue', phone: 'teal' };
 
@@ -147,7 +147,7 @@ function Streak({ ck, onCheckin, t }) {
           const last = i === ck.every - 1;
           return (
             <span key={i} className={`sd ${on ? 'on' : ''} ${on && i === filled - 1 && ck.today ? 'now' : ''}`}>
-              {last ? '🎁' : on ? <Icon name="check" size={15} stroke={3} /> : i + 1}
+              {last ? <Icon name="gift" size={17} stroke={2.4} /> : on ? <Icon name="check" size={15} stroke={3} /> : i + 1}
             </span>
           );
         })}

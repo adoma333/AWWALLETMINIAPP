@@ -73,7 +73,7 @@ function UserDetail({ me, uid }) {
               {u.username && <a href={`https://t.me/${u.username}`} target="_blank" rel="noreferrer">@{u.username}</a>}
               <Copy text={String(u.id)}>ID {u.id}</Copy>
               <Status s={u.status} /><Badge>{u.role}</Badge><Badge tone={u.kyc_level ? 'ok' : ''}>KYC {u.kyc_level}</Badge>
-              {u.phone_masked && <Badge tone="ok">📱 {u.phone_masked}</Badge>}
+              {u.phone_masked && <Badge tone="ok">{u.phone_masked}</Badge>}
               <Badge>{u.lang}</Badge>
               {d.vip?.name && <Badge tone="ember">VIP {d.vip.name}</Badge>}
               {u.security_hold_until > Date.now() / 1000 && <Badge tone="warn">Hold until {fmtDate(u.security_hold_until)}</Badge>}
@@ -83,11 +83,11 @@ function UserDetail({ me, uid }) {
         </div>
         {mayEdit && (
           <div className="row gap wrap actions">
-            <Btn onClick={() => setModal('message')}>✉ Message</Btn>
+            <Btn onClick={() => setModal('message')}>Message</Btn>
             <Btn onClick={() => setModal('status')}>Status</Btn>
             <Btn onClick={() => setModal('role')}>Role / KYC / risk</Btn>
             <Btn onClick={() => setModal('limits')}>Limits & VIP</Btn>
-            <Btn onClick={() => setModal('voucher')}>🎟 Voucher</Btn>
+            <Btn onClick={() => setModal('voucher')}>Voucher</Btn>
             {can(me, 'finance') && <Btn onClick={() => setModal('adjust')}>± Adjust balance</Btn>}
             <ActBtn run={() => act('reset_pin')} confirm="Reset this user's PIN and biometrics? Withdrawals will be held for 24h." ok="PIN reset" onDone={reload}>Reset PIN</ActBtn>
             <ActBtn run={() => act('unhold')} ok="Hold lifted" onDone={reload}>Lift hold</ActBtn>
@@ -99,7 +99,7 @@ function UserDetail({ me, uid }) {
         <Stat label="Total balance" value={usd(total)} />
         <Stat label="Referrals" value={d.referrals.count} sub={d.referrals.referrer ? `Invited by ${d.referrals.referrer}` : 'Organic'} />
         <Stat label="Referral pending" value={usd(d.referrals.pending_usd)} />
-        <Stat label="P2P" value={`${d.p2p?.orders ?? 0} orders`} sub={d.p2p ? `${d.p2p.completion_pct ?? '—'}% completion (30d) · 👍 ${d.p2p.positive} 👎 ${d.p2p.negative}` : ''} />
+        <Stat label="P2P" value={`${d.p2p?.orders ?? 0} orders`} sub={d.p2p ? `${d.p2p.completion_pct ?? '—'}% completion (30d) · ${d.p2p.positive} ${d.p2p.negative}` : ''} />
       </div>
 
       <div className="grid2">

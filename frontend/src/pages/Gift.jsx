@@ -11,9 +11,17 @@ import { useApp } from '../store';
 import { haptic, shareMessage, shareUrl } from '../telegram';
 
 export const THEMES = {
-  classic: ['🎁', 'rgba(255,138,0,.35)'], birthday: ['🎂', 'rgba(255,61,110,.35)'], ramadan: ['🌙', 'rgba(123,97,255,.35)'],
-  eid: ['🕌', 'rgba(61,220,151,.3)'], love: ['💝', 'rgba(255,61,110,.4)'], thanks: ['🙏', 'rgba(255,194,74,.32)'],
+  classic: ['gift', 'rgba(255,138,0,.35)'], birthday: ['cake', 'rgba(255,61,110,.35)'], ramadan: ['moon', 'rgba(123,97,255,.35)'],
+  eid: ['sparkle', 'rgba(61,220,151,.3)'], love: ['heart', 'rgba(255,61,110,.4)'], thanks: ['thanks', 'rgba(255,194,74,.32)'],
 };
+/** Drawn gift badge: the theme's own colour behind a clean line icon (packets are always red and gold). */
+function GiftArt({ theme, packet, size = 84 }) {
+  const [ic, tint] = packet ? ['package', 'rgba(255,61,61,.6)'] : (THEMES[theme] || THEMES.classic);
+  return (
+    <span className="gift-art" style={{ width: size, height: size, borderRadius: size * 0.32, '--tint': tint, color: packet ? '#FFC24A' : undefined }}>
+      <Icon name={ic} size={Math.round(size * 0.46)} stroke={1.9} /></span>
+  );
+}
 const themeBg = (k) => `radial-gradient(100% 100% at 50% 0%,${(THEMES[k] || THEMES.classic)[1]},transparent 65%),var(--s1)`;
 
 export default function Gift({ path, query }) {
@@ -84,14 +92,14 @@ function CreateGift({ query }) {
     <Page title={t('gift_title')} right={<HeadBtn icon="history" onClick={() => go('/gifts')} label={t('my_gifts')} />}
       bar={<Btn w icon="gift" loading={busy} disabled={!ready} onClick={create}>{cta}</Btn>}>
       <div className="col center g4" style={{ borderRadius: 24, padding: '20px 16px', textAlign: 'center', background: themeBg(theme), transition: 'background .4s' }}>
-        <span key={theme} className="emoji-xl" style={{ fontSize: 54, lineHeight: 1.1, animation: 'spop .45s cubic-bezier(.2,1.4,.4,1) both' }}>{packet ? '🧧' : THEMES[theme][0]}</span>
+        <span key={`${theme}${packet}`} style={{ marginBottom: 8, animation: 'spop .45s cubic-bezier(.2,1.4,.4,1) both' }}><GiftArt theme={theme} packet={packet} /></span>
         <span className="mid" dir="ltr">{amount ? amt(amount) : '0'} {asset}</span>
         <span className="dim" style={{ fontSize: 13.5 }}>{message ? `“${message}”` : t('gift_message_ph')}</span>
         {packet && <span className="dim xs">{t('packet_preview', { n, kind: t(split === 'random' ? 'split_random' : 'split_equal') })}</span>}
       </div>
       <div className="row g8" style={{ overflowX: 'auto', paddingBottom: 2 }}>
         {Object.entries(THEMES).map(([k, [e]]) => (
-          <button key={k} type="button" className={`theme-tile ${theme === k ? 'on' : ''}`} onClick={() => { haptic.select(); setTheme(k); }}>{e}<small>{t(`theme_${k}`)}</small></button>
+          <button key={k} type="button" className={`theme-tile ${theme === k ? 'on' : ''}`} onClick={() => { haptic.select(); setTheme(k); }}><Icon name={e} size={24} /><small>{t(`theme_${k}`)}</small></button>
         ))}
       </div>
       <div className="h2"><span>{t('gift_who')}</span></div>
@@ -115,7 +123,7 @@ function CreateGift({ query }) {
               <b className="disp" style={{ fontSize: 18, minWidth: 30, textAlign: 'center' }}>{n}</b>
               <button type="button" className="ic xs n" onClick={() => setShares((s) => Math.min(200, s + 1))} aria-label="+"><Icon name="plus" size={15} /></button>
             </span></div>
-          <Segmented value={split} onChange={setSplit} options={[['random', `🎲 ${t('split_random')}`], ['equal', t('split_equal')]]} />
+          <Segmented value={split} onChange={setSplit} options={[['random', <span className="row g6" style={{ justifyContent: 'center' }}><Icon name="dice" size={15} />{t('split_random')}</span>], ['equal', t('split_equal')]]} />
         </div>
       )}
       <button type="button" className="card row g12 pad12" onClick={() => setPick(true)}>
@@ -152,20 +160,19 @@ function Claim({ code }) {
   };
   if (err) return <Page title={t('gift_title')}><Empty icon="gift" title={errText(t, err)} /></Page>;
   if (!g) return <Page title={t('gift_title')}><Skeleton h={300} r={24} /></Page>;
-  const emoji = g.shares > 1 ? '🧧' : (THEMES[g.theme] || THEMES.classic)[0];
 
   if (g.claims && (g.claimed || g.claims.length)) {
     const mine = g.claims.find((c) => c.me);
     return (
       <Page title={t('red_packet')} bar={g.sender && mine ? (
         <div className="row g10">
-          <Btn kind="s" className="grow" onClick={() => go(`/send/user?to_id=${g.sender.id}&note=${encodeURIComponent('🙏')}`)}>{t('say_thanks')} 🙏</Btn>
+          <Btn kind="s" className="grow" icon="thanks" onClick={() => go(`/send/user?to_id=${g.sender.id}&note=${encodeURIComponent(t('say_thanks'))}`)}>{t('say_thanks')}</Btn>
           <Btn className="grow" icon="gift" onClick={() => go(`/gift/new?lock=packet&packet=1&theme=${g.theme}`)}>{t('send_one_back')}</Btn>
         </div>
       ) : null}>
         {party && <Confetti />}
         <div className="col center g4" style={{ borderRadius: 24, padding: 18, textAlign: 'center', background: 'linear-gradient(160deg,#5a0f12,#2a0a0a)' }}>
-          <span style={{ fontSize: 44 }}>🧧</span>
+          <GiftArt packet size={64} />
           <b style={{ fontSize: 15 }}>{g.message || t('packet_from', { name: g.sender?.name || '' })}</b>
           {mine ? <span className="mid" style={{ color: '#FFC24A' }} dir="ltr">{t('you_got_x', { amount: `${amt(mine.amount)} ${g.asset}` })}</span>
             : <span className="mid" style={{ color: '#FFC24A' }} dir="ltr">{amt(g.amount)} {g.asset}</span>}
@@ -175,7 +182,7 @@ function Claim({ code }) {
         <div className="list">
           {[...g.claims].sort((x, y) => Number(y.amount) - Number(x.amount)).map((c) => (
             <Li key={c.id} av={<Avatar src={c.photo} name={c.name} size={38} seed={c.id} />} title={c.me ? t('you') : c.name}
-              sub={c.luckiest ? <span className="gold">👑 {t('luckiest')}</span> : timeAgo(c.at, t)}
+              sub={c.luckiest ? <span className="gold row g4"><Icon name="crown" size={13} />{t('luckiest')}</span> : timeAgo(c.at, t)}
               right={<span className="r"><b dir="ltr">{amt(c.amount)} {g.asset}</b></span>} />
           ))}
         </div>
@@ -187,7 +194,7 @@ function Claim({ code }) {
       <div style={{ position: 'absolute', inset: 0, background: `radial-gradient(80% 50% at 50% 30%,${(THEMES[g.theme] || THEMES.classic)[1]},transparent 70%)`, pointerEvents: 'none' }} />
       {(party || g.can_claim) && <Confetti n={party ? 40 : 18} round />}
       <div className="col center g12" style={{ position: 'relative', paddingTop: 50, textAlign: 'center' }}>
-        <span className="breathe" style={{ fontSize: 96, lineHeight: 1, filter: 'drop-shadow(0 16px 30px rgba(255,61,110,.5))' }}>{emoji}</span>
+        <span className="breathe" style={{ fontSize: 96, lineHeight: 1, display: 'inline-block' }}><GiftArt theme={g.theme} packet={g.shares > 1} size={128} /></span>
         {g.sender && <div className="row g8"><Avatar src={g.sender.photo} name={g.sender.name} size={30} seed={g.sender.id} /><b style={{ fontSize: 15 }}>{t('claim_title', { name: g.sender.name })}</b></div>}
         <span className="big" style={{ fontSize: 48 }} dir="ltr">{amt(g.claimed || g.amount)} {g.asset}</span>
         {g.message && <span style={{ fontSize: 15, fontStyle: 'italic' }}>“{g.message}”</span>}
@@ -227,7 +234,7 @@ function MyGifts() {
       {list.map((g) => (
         <div key={g.id} className="card col g8">
           <div className="row g10">
-            <span style={{ fontSize: 28 }}>{g.shares > 1 ? '🧧' : (THEMES[g.theme] || THEMES.classic)[0]}</span>
+            <GiftArt theme={g.theme} packet={g.shares > 1} size={42} />
             <span className="grow"><b dir="ltr">{amt(g.amount)} {g.asset}</b><small className="dim" style={{ display: 'block', fontSize: 12.5 }}>
               {t(`lock_${g.shares > 1 ? 'packet' : g.lock}`)}{g.recipient ? ` · ${g.recipient}` : ''}{g.shares > 1 ? ` · ${t('claimed_of', { n: g.claimed_shares, total: g.shares })}` : ''}</small></span>
             <Status status={g.status} />
@@ -235,7 +242,7 @@ function MyGifts() {
           {g.shares > 1 && <div className="prog"><i style={{ width: `${(g.claimed_shares / g.shares) * 100}%` }} /></div>}
           <div className="row g8">
             {g.code && <Btn kind="f" size="sm" className="grow" onClick={() => go(`/gift/${g.code}`)}>{t('details')}</Btn>}
-            {g.status === 'active' && <Btn kind="s" size="sm" className="grow" icon="share" onClick={() => shareUrl(g.link, '🎁')}>{t('share')}</Btn>}
+            {g.status === 'active' && <Btn kind="s" size="sm" className="grow" icon="share" onClick={() => shareUrl(g.link, t('gift_title'))}>{t('share')}</Btn>}
             {g.status === 'active' && <Btn kind="danger" size="sm" onClick={async () => {
               try { await api.post(`/api/gifts/${g.id}/cancel`); toast(t('status_refunded'), 'ok'); load(); loadWallet(); } catch (e) { toast(errText(t, e), 'error'); }
             }}>{t('cancel_gift')}</Btn>}

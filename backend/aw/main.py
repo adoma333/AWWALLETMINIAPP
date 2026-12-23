@@ -111,7 +111,7 @@ def public_config():
         "networks": [_net_out(n) for n in db.q("SELECT * FROM networks WHERE enabled=1 ORDER BY sort")],
         "tonconnect_manifest": f"{config.WEBAPP_URL}/tonconnect-manifest.json",
         "auth": {"web": bool(settings.get("auth").get("web_login", True)), "google_client_id": settings.get("auth").get("google_client_id") or None},
-        "earn_rates": earn.top_rates(), "earn_top": _earn_top(), "referral_pct": settings.get("referral").get("level1_pct", "30"),
+        "earn_rates": earn.top_rates() if g["features"].get("earn", True) else {}, "earn_top": _earn_top() if g["features"].get("earn", True) else None, "referral_pct": settings.get("referral").get("level1_pct", "30"),
     }
 
 
@@ -764,9 +764,10 @@ def tx_detail(tid: str, u: dict = Depends(current_user)):
         raise AppError("not_found", 404)
     out = _tx_out(t, u)
     if t["type"] == "withdraw":
-        w = db.one("SELECT status, risk, error, txid, reviewer, created_at, updated_at, sent_at, done_at FROM withdrawals WHERE id=?", (t["id"],))
+        w = db.one("SELECT status, risk, error, txid, reviewer, created_at, updated_at, sent_at, done_at, release_at, network_fee FROM withdrawals WHERE id=?", (t["id"],))
         out["withdrawal"] = {"status": w["status"], "txid": w["txid"], "created_at": w["created_at"], "sent_at": w["sent_at"],
-                             "done_at": w["done_at"], "reviewed": "manual" if w["reviewer"] else "auto", "updated_at": w["updated_at"]} if w else None
+                             "done_at": w["done_at"], "reviewed": "manual" if w["reviewer"] else "auto", "updated_at": w["updated_at"],
+                             "release_at": w["release_at"], "network_fee": w["network_fee"], "waiting": str(w["error"] or "").startswith("waiting_")} if w else None
     if t["network"]:
         net = catalog.network(t["network"])
         if net and t["txid"] and not str(t["txid"]).startswith(("bal:", "seqno:")):

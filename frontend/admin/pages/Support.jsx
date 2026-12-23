@@ -19,7 +19,7 @@ function Tickets() {
   return (
     <Card right={<Select value={st} onChange={setSt} options={[['waiting_admin', 'Waiting for us'], ['open', 'Open (AI)'], ['answered', 'Answered'], ['closed', 'Closed'], ['', 'All']]} />}>
       {error && <Loading error={error} reload={reload} />}
-      <Table rows={data?.items} onRow={(r) => go('support/ticket/' + r.id)} empty="Inbox zero 🎉" cols={[
+      <Table rows={data?.items} onRow={(r) => go('support/ticket/' + r.id)} empty="Inbox zero " cols={[
         ['#', (r) => r.id], ['User', (r) => userName({ ...r, id: r.user_id })], ['Subject', (r) => <b>{r.subject}</b>], ['Category', (r) => r.category || '—'],
         ['Priority', (r) => (r.priority === 'high' ? <Badge tone="danger">high</Badge> : r.priority)], ['Status', (r) => <Status s={r.status} />], ['Updated', (r) => fmtAgo(r.updated_at)],
       ]} />

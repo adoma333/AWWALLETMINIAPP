@@ -65,7 +65,7 @@ export default function Withdraw({ query }) {
         ),
         rows: preview.internal
           ? [[t('to_label'), preview.recipient?.name], [t('fee'), <span className="ok">{t('free')}</span>]]
-          : [[t('to_label'), <span className="mono">{shortAddr(preview.address, 8)}</span>], [t('network'), net?.name], [t('network_fee'), Number(preview.fee) ? `${amt(preview.fee)} ${asset}` : <span className="ok">{t('free')}</span>],
+          : [[t('to_label'), <span className="mono">{shortAddr(preview.address, 8)}</span>], [t('network'), net?.name], [t('fee'), `${amt(preview.fee)} ${asset}`],
             [t('they_receive'), `${amt(preview.receive)} ${asset}`]],
         cta: t('withdraw_x', { amount: amt(preview.amount), asset }),
         title: t('confirm_withdraw'),
@@ -141,8 +141,9 @@ export default function Withdraw({ query }) {
       {perr && <div className="warn r"><Icon name="alert" size={18} /><span>{perr}</span></div>}
       {preview && !preview.internal && (
         <div className="card tight">
-          <div className="kv"><span>{t('network_fee')}</span><b>{voucher && <s className="dim">{amt(preview.list_fee)}</s>} {Number(preview.fee)
-            ? `${amt(preview.fee)} ${asset}` : <span className="ok">{t('free')}{voucher ? ` · ${t('voucher')}` : ''}</span>}</b></div>
+          <div className="kv"><span>{t('network_fee')}</span><b dir="ltr">{amt(preview.network_fee)} {asset}</b></div>
+          <div className="kv"><span>{t('service_fee')}</span><b>{Number(preview.service_fee)
+            ? <span dir="ltr">{amt(preview.service_fee)} {asset}</span> : <span className="ok">{t('free')}{voucher ? ` · ${t('voucher')}` : ''}</span>}</b></div>
           <div className="kv"><span>{t('they_receive')}</span><b dir="ltr">{amt(preview.receive)} {asset}</b></div>
           <div className="kv"><span>{t('arrives_in')}</span><b>{preview.eta}</b></div>
         </div>

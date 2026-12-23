@@ -1,12 +1,15 @@
 import '@fontsource/chakra-petch/600.css';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/readex-pro';
 import './get.css';
 import QRCode from 'qrcode';
 import { LANGS, dict as dict1 } from './i18n';
 import { R2 } from './i18n2';
+import { R3 } from './i18n3';
 
 const COINS = import.meta.glob('../src/assets/coins/*.svg', { eager: true, import: 'default' });
 const coin = (id) => COINS[`../src/assets/coins/${id.toLowerCase()}.svg`];
-const dict = (l) => ({ ...dict1(l), ...R2.en, ...(R2[l] || {}) });
+const dict = (l) => ({ ...dict1(l), ...R2.en, ...R3.en, ...(R2[l] || {}), ...(R3[l] || {}) });
 
 // Landing + download page: live prices, real app screens, features, security, every platform build, FAQ.
 const $ = (s) => document.querySelector(s);
@@ -59,8 +62,7 @@ function cards(t) {
 const L = {
   swap: '<path d="M7 7h11l-3-3M17 17H6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  pig: '<path d="M19 9.5a6 6 0 0 0-6-4.5H9a6 6 0 0 0-5.6 8.2L5 17v2h3v-1.5h5V19h3v-2.2a5 5 0 0 0 2.5-2.8H21v-4.5zM9 5V3M16 10h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  hand: '<path d="M11 17l2 2a1 1 0 0 0 3-3M14 14l2.5 2.5a1 1 0 0 0 3-3l-3.9-3.9a3 3 0 0 0-4.2 0l-.9.9a1 1 0 0 1-3-3l2.8-2.8a5 5 0 0 1 6 .8L21 7M3 7l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  shield: '<path d="M12 3l7.5 2.8v5.7c0 4.6-3.1 8.4-7.5 9.5-4.4-1.1-7.5-4.9-7.5-9.5V5.8L12 3zM8.8 12l2.3 2.3 4.3-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   bot: '<path d="M12 8V4H8M4 12h16v8H4zM2 14h2M20 14h2M9 13v2M15 13v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="8" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   check: '<path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -68,6 +70,8 @@ const L = {
 };
 const line = (n, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${L[n]}</svg>`;
 const fmtP = (v) => { const n = Number(v); return n >= 1000 ? `$${n.toLocaleString('en', { maximumFractionDigits: 0 })}` : n >= 1 ? `$${n.toFixed(2)}` : `$${n.toPrecision(3)}`; };
+
+const live = (id) => { const r = ticker?.p?.[id]; return r ? fmtP(r[0]) : id; };
 
 function tickerHtml() {
   const p = ticker?.p || {};
@@ -94,12 +98,12 @@ function render() {
     const alt = c.alt ? `<a class="dl-alt" href="${esc(c.alt.href)}">${esc(c.alt.label)}</a>` : '';
     return `<div class="dl-wrap">${main}${alt}</div>`;
   };
-  const bento = [['swap', 'b1', 'wide', 'swap'], ['qr', 'b2', '', null], ['pig', 'b3', '', null], ['hand', 'b4', '', null], ['bell', 'b6', '', null], ['bot', 'b5', 'full', 'ai']]
+  const bento = [['swap', 'b1', 'wide', 'swap'], ['qr', 'b2', '', null], ['bell', 'b6', '', null], ['shield', 'b7', 'w2', null], ['bot', 'b5', 'full', 'ai']]
     .map(([ic, k, cls, shot]) => `<article class="bento ${cls} reveal">${shot ? `<img class="bento-shot" src="/get/${shot}.webp" alt="" loading="lazy" width="270" height="584">` : ''}
       <span class="feat-ic">${line(ic)}</span><h3>${esc(t[k + 't'])}</h3><p>${esc(t[k + 'd'])}</p></article>`).join('');
-  const secs = [1, 2, 3, 4, 5, 6].map((i) => `<li class="reveal"><span class="ck">${line('check', 15)}</span>${esc(t['s' + i])}</li>`).join('');
+  const secs = [1, 2, 3, 4].map((i) => `<li class="reveal"><span class="ck">${line('check', 15)}</span>${esc(t['s' + i])}</li>`).join('');
   const steps = [1, 2, 3].map((i) => `<li class="step reveal"><span class="num">${i}</span><h3>${esc(t[`h${i}t`])}</h3><p>${esc(t[`h${i}d`])}</p></li>`).join('');
-  const faq = [1, 2, 3, 4].map((i) => `<details class="qa reveal"><summary>${esc(t['q' + i])}<span>${line('plus', 18)}</span></summary><p>${esc(t['a' + i])}</p></details>`).join('');
+  const faq = [1, 2, 4].map((i) => `<details class="qa reveal"><summary>${esc(t['q' + i])}<span>${line('plus', 18)}</span></summary><p>${esc(t['a' + i])}</p></details>`).join('');
   $('#get').innerHTML = `
     <header class="top"><div class="wrap top-in">
       <a class="brand" href="/get/">${MARK}<span class="word"><b>ZOHRA</b><span>WALLET</span></span></a>
@@ -119,7 +123,7 @@ function render() {
           <div class="hero-cta">${card({ ...mine, sub: `${t.recommended} · ${mine.sub}` }, 'hero-dl')}
             ${tgUrl && mine.id !== 'telegram' ? `<a class="btn ghost lg" href="${tgUrl}" target="_blank" rel="noopener">${svg('telegram', 18)}${esc(t.open_tg)}</a>` : ''}</div>
           <div class="stats">
-            <div><b data-count="20">20+</b><small>${esc(t.stat_nets)}</small></div>
+            <div><b>${(cfg.networks || []).length || 11}</b><small>${esc(t.stat_nets)}</small></div>
             <div><b>14</b><small>${esc(t.stat_langs)}</small></div>
             <div><b>24/7</b><small>${esc(t.stat_ai)}</small></div>
             <div><b>$0</b><small>${esc(t.stat_fee)}</small></div>
@@ -129,8 +133,8 @@ function render() {
           <figure class="phone p2"><img src="/get/swap.webp" alt="" width="270" height="584"></figure>
           <figure class="phone p1"><img src="/get/home.webp" alt="" width="270" height="584"></figure>
           <figure class="phone p3"><img src="/get/zpay.webp" alt="" width="270" height="584"></figure>
-          <span class="chip-float c1">${coin('BTC') ? `<img src="${coin('BTC')}" width="22" height="22" alt="">` : ''}+1.50%</span>
-          <span class="chip-float c2">${coin('TON') ? `<img src="${coin('TON')}" width="22" height="22" alt="">` : ''}+4.82%</span>
+          <span class="chip-float c1">${coin('BTC') ? `<img src="${coin('BTC')}" width="22" height="22" alt="">` : ''}${live('BTC')}</span>
+          <span class="chip-float c2">${coin('TON') ? `<img src="${coin('TON')}" width="22" height="22" alt="">` : ''}${live('TON')}</span>
           <span class="chip-float c3">${line('check', 14)} ${esc(t.s1)}</span>
         </div>
       </section>

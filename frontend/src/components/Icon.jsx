@@ -37,6 +37,7 @@ import sonic from '../assets/coins/sonic.svg';
 import unichain from '../assets/coins/unichain.svg';
 
 import {
+  Cake, Dices, HandHeart, Medal, Scale, ThumbsDown, ThumbsUp,
   Activity, ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, BadgeCheck, Banknote, Bell, BookOpen, BookUser, Bot, Calculator, Calendar, Camera, Car,
   ChartColumn, ChartLine, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, ClipboardPaste, Clock, Cloud, Coins, Copy,
   CreditCard, Crown, Delete, DollarSign, Download, Ellipsis, ExternalLink, Eye, EyeOff, Fingerprint, Flag, Flame, Funnel, Gem, Gift, Globe, HandCoins,
@@ -73,6 +74,7 @@ const ICONS = {
   bank: Landmark, fingerprint: Fingerprint, finger: Fingerprint, trash: Trash2, edit: Pencil, more: Ellipsis, logout: LogOut, attach: Paperclip,
   paperclip: Paperclip, split: Split, dollar: DollarSign, tool: Wrench, sliders: SlidersHorizontal, repeat: Repeat, pie: ChartPie, inbox: Inbox, mic: Mic,
   shieldAlert: ShieldAlert, cash: Banknote, del: Delete, earn: PiggyBank, handCoins: HandCoins, activity: Activity, bot: Bot, ticket: Ticket, tag: Tag,
+  cake: Cake, thanks: HandHeart, dice: Dices, thumbUp: ThumbsUp, thumbDown: ThumbsDown, scale: Scale, medal: Medal,
   hourglass: Hourglass, package: Package, store: Store, telegram: TelegramGlyph,
 };
 

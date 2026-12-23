@@ -273,8 +273,8 @@ function OrderRoom({ id }) {
       {o.dispute && <div className="warn r"><Icon name="flag" size={17} /><span>{t(`reason_${o.dispute.reason}`)}{o.dispute.resolution ? ` — ${o.dispute.resolution}` : ''}</span></div>}
       {s === 'completed' && !o.reviewed && (
         <div className="card col g10"><b style={{ fontSize: 14.5 }}>{t('leave_review')}</b>
-          <div className="row g8"><Btn kind="f" className="grow" onClick={() => act('review', { positive: true })}>👍 {t('positive')}</Btn>
-            <Btn kind="s" className="grow" onClick={() => act('review', { positive: false })}>👎 {t('negative')}</Btn></div></div>
+          <div className="row g8"><Btn kind="f" className="grow" onClick={() => act('review', { positive: true })} icon="thumbUp">{t('positive')}</Btn>
+            <Btn kind="s" className="grow" onClick={() => act('review', { positive: false })} icon="thumbDown">{t('negative')}</Btn></div></div>
       )}
       <Sheet open={appealOpen} onClose={() => setAppealOpen(false)} title={t('appeal')}>
         <span className="dim small center">{t('appeal_sub')}</span>
@@ -326,7 +326,7 @@ function OrderChat({ id }) {
         {msgs.map((m) => (m.sender_id === 0
           ? <div key={m.id} className="msg sys">{sysText[m.text] || m.text} · {timeAgo(m.created_at, t)}</div>
           : m.sender_id === -1
-            ? <div key={m.id} className="msg" style={{ alignSelf: 'center', background: 'rgba(61,220,151,.1)', maxWidth: '92%' }}><b className="ok" style={{ fontSize: 12.5 }}>⚖️ {t('arbiter')}</b><br />{m.text}</div>
+            ? <div key={m.id} className="msg" style={{ alignSelf: 'center', background: 'rgba(61,220,151,.1)', maxWidth: '92%' }}><b className="ok" style={{ fontSize: 12.5 }}>{t('arbiter')}</b><br />{m.text}</div>
             : <div key={m.id} className={`msg ${m.sender_id === me.id ? 'me' : 'ai'}`}>
               {m.text}
               {m.file && <a href={`/api/files/${m.file}`} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: m.text ? 8 : 0 }}>
@@ -541,7 +541,7 @@ function TraderProfile({ id }) {
       </div>
       <div className="grid2">
         {[[s.orders_30d, t('orders_30d')], [s.completion_pct != null ? `${s.completion_pct}%` : '—', t('completion')],
-          [releaseMin(s) ? `~${releaseMin(s)} ${t('min_short')}` : '—', t('avg_release')], [s.positive_pct != null ? `${s.positive_pct}%` : '—', `👍 ${s.positive} · 👎 ${s.negative}`]].map(([v, l]) => (
+          [releaseMin(s) ? `~${releaseMin(s)} ${t('min_short')}` : '—', t('avg_release')], [s.positive_pct != null ? `${s.positive_pct}%` : '—', `+${s.positive} · −${s.negative}`]].map(([v, l]) => (
           <div key={l} className="card col g4"><b className="disp" style={{ fontSize: 22 }}>{v}</b><small className="dim" style={{ fontSize: 12.5 }}>{l}</small></div>
         ))}
       </div>

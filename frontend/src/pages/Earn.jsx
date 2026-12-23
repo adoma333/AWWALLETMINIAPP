@@ -64,7 +64,7 @@ export default function Earn({ query = {} }) {
         <div className="list">
           {products.map((p) => (
             <Li key={p.id} coin={p.asset} onClick={() => setOpen(p)}
-              title={<span className="row g6">{p.asset}{p.hot && <Pill className="xs">🔥 {t('popular')}</Pill>}</span>}
+              title={<span className="row g6">{p.asset}{p.hot && <Pill className="xs"><Icon name="flame" size={12} /> {t('popular')}</Pill>}</span>}
               sub={p.term_days ? t('locked_n_days', { n: p.term_days }) : t('withdraw_anytime')}
               right={<span className="r"><b className="ok disp" style={{ fontSize: 18 }}>{p.apy}%</b><small>APY</small></span>} />
           ))}

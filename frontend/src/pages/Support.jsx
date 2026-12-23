@@ -163,7 +163,7 @@ function Ticket({ id }) {
       <div className="col g8" style={{ paddingBottom: 90 }}>
         {x.messages.map((m, i) => (
           m.sender === 'admin'
-            ? <div key={i} className="msg" style={{ alignSelf: 'flex-start', background: 'rgba(61,220,151,.1)' }}><b className="ok" style={{ fontSize: 12.5 }}>🛟 {t('support_agent')}</b><br />{m.text}
+            ? <div key={i} className="msg" style={{ alignSelf: 'flex-start', background: 'rgba(61,220,151,.1)' }}><b className="ok" style={{ fontSize: 12.5 }}>{t('support_agent')}</b><br />{m.text}
               {m.file && <img src={`/api/files/${m.file}`} alt="" style={{ maxWidth: 180, borderRadius: 12, display: 'block', marginTop: 8 }} />}</div>
             : <div key={i} className={`msg ${m.sender === 'user' ? 'me' : 'ai'}`}>{m.text}
               {m.file && <img src={`/api/files/${m.file}`} alt="" style={{ maxWidth: 180, borderRadius: 12, display: 'block', marginTop: 8 }} />}</div>

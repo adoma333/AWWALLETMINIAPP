@@ -7,7 +7,7 @@ import { useToast } from './components/Toast';
 import { setFx, setLocale } from './format';
 import { I18n, applyDir, detectLang, errText, loadLang, makeT } from './i18n';
 import { go, match, useRoute } from './router';
-import { AppCtx } from './store';
+import { AppCtx, useApp } from './store';
 import { applyBrand } from './theme';
 import { hideSplash, splashProgress } from './splash';
 import { applyPrices, streamPrices } from './live';
@@ -51,7 +51,7 @@ function warmUp(config) {
   idle(() => {
     Object.values(PAGES).forEach((load) => load().catch(() => {}));
     // the data behind the most used screens, so they open filled in
-    api.prefetch(['/api/rewards', '/api/fees', '/api/referral', '/api/earn', '/api/limits', '/api/notifications', '/api/insights',
+    api.prefetch(['/api/rewards', '/api/fees', '/api/referral', '/api/limits', '/api/notifications', '/api/insights',
       '/api/markets/summary', '/api/txs?type=&asset=&before=0&limit=30', '/api/requests']);
     // coin pages for what the user holds (and the majors) open with their chart already drawn
     const w = api.cached('/api/wallet');
@@ -81,6 +81,7 @@ function routeFromStartParam(p) {
 }
 
 function Router({ path, query }) {
+  const f = useApp().config?.features || {};
   const m = (pat) => match(pat, path);
   let p;
   if (path === '/') return <Home />;
@@ -91,6 +92,8 @@ function Router({ path, query }) {
   if (path.startsWith('/gift')) return <Gift path={path} query={query} />;
   if (path === '/swap') return <Trade tab="swap" query={query} />;
   if (path === '/trade') return <Trade tab="markets" query={query} />;
+  // features that are switched off have no page either
+  if ((path.startsWith('/p2p') && f.p2p === false) || (path === '/earn' && f.earn === false) || (path === '/settings/kyc' && f.kyc === false)) return <Home />;
   if (path === '/p2p') return <Trade tab="p2p" query={query} />;
   if (path === '/autoinvest') return <AutoInvest query={query} />;
   if (path === '/pay' || path.startsWith('/request') || path.startsWith('/split')) return <Pay path={path} query={query} />;
@@ -287,7 +290,7 @@ export default function App() {
           </div>
           {showNav && <BottomNav path={path} />}
           <QrScannerHost />
-          <Sheet open={kycOffer && path !== '/settings/kyc'} onClose={() => setKycOffer(false)}>
+          <Sheet open={kycOffer && config?.features?.kyc !== false && path !== '/settings/kyc'} onClose={() => setKycOffer(false)}>
             <div className="col center g8" style={{ textAlign: 'center', padding: '6px 6px 4px' }}>
               <span className="ic lg"><Icon name="idCard" size={30} /></span>
               <b className="disp" style={{ fontSize: 20 }}>{t('kyc_offer_title')}</b>

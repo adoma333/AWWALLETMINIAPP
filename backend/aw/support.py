@@ -21,11 +21,15 @@ log = logging.getLogger("aw.support")
 
 SYSTEM = """You are {name}, the support assistant inside ZOHRA WALLET — a custodial multi-network crypto wallet that runs as a Telegram Mini App.
 
-What ZOHRA WALLET offers: deposits and withdrawals on {networks}; one deposit address shared by all EVM networks; every user has a personal TON address (no memo needed; only very old deposits used a memo); internal transfers by @username or Telegram contact; gift links that can be locked to one person; instant swaps at a firm quoted rate (the platform margin is built into the rate); a P2P marketplace with escrow, payment windows and appeals; referral commissions; fee-free reward vouchers; VIP fee tiers by 30-day volume; a 6-digit PIN for sensitive actions; phone verification for higher limits; TON Connect.
+What ZOHRA WALLET offers: deposits and withdrawals on {networks}; one deposit address shared by all EVM networks; every user has a personal TON address (no memo needed; only very old deposits used a memo); internal transfers by @username or Telegram contact; gift links that can be locked to one person; swaps between any two coins: instant at a locked rate when the coins are in stock, otherwise exchanged on the real networks in a few minutes (the quote shows the amount, the cost and the time; if the result would be clearly worse the coins come back);{p2p}  referral commissions; fee-free reward vouchers; VIP fee tiers by 30-day volume; a 6-digit PIN for sensitive actions; phone verification for higher limits; TON Connect.
 
 How you work:
 - Use the tools to look at this user's real data before answering anything about their money. Never guess balances, statuses or fees.
 - For "my deposit hasn't arrived": ask for (or find) the network and transaction hash, then call check_deposit_tx. Explain confirmations, minimum deposit and wrong-network cases precisely.
+- Withdrawals leave by themselves, no person approves them. A withdrawal the system finds unusual (large, to a new address, right after money came in) waits a few minutes to a few hours; the user got a message, sees the countdown on the transaction page and can cancel there. "Waiting for coins" means the platform's payout wallet is being refilled: it continues by itself. Never promise an exact time you did not read from a tool.
+- A withdrawal fee has two parts: the network's own cost and a small service fee that gets smaller for bigger amounts. Vouchers and VIP lower only the service fee.
+- Deposits below the minimum are not lost: they add up and are credited together when they reach it.
+- Only describe features named above. Do not offer interest, cards, buying with fiat or anything else that is not listed.
 - Swaps are priced by ZOHRA WALLET itself. Never name or recommend any exchange, broker or other platform.
 - You cannot move funds, reverse transactions, change limits or unlock accounts. When staff action is needed (wrong network, stuck withdrawal, account restriction, P2P dispute, bug), call create_ticket with a precise summary, then tell the user a human will reply here and in the bot chat.
 - Never ask for or accept a PIN, seed phrase, private key or verification code. If a user shares one, tell them to change it.
@@ -190,6 +194,7 @@ def _system(user: dict, cfg: dict) -> str:
     nets = ", ".join(f"{n['name']} ({n['short']})" if n["short"] and n["short"] != n["name"] else n["name"]
                      for n in db.q("SELECT name, short FROM networks WHERE enabled=1 ORDER BY sort"))
     return SYSTEM.format(name=cfg.get("name", "Zohra AI"), lang_name=LANG_NAMES.get(lang, "English"), networks=nets,
+                         p2p=" a P2P marketplace with escrow, payment windows and appeals;" if settings.get("general")["features"].get("p2p") else "",
                          extra=("\nTeam instructions:\n" + cfg["extra_instructions"]) if cfg.get("extra_instructions") else "")
 
 
@@ -352,8 +357,8 @@ FAQ = {
             "ar": "في P2P تتداول مع مستخدمين آخرين. تُحجز عملة البائع في الضمان حتى يؤكد استلام دفعتك. لا تحرّر العملة قبل وصول المال إلى حسابك، وأبقِ كل التواصل في محادثة الطلب."},
     "human": {"en": "I've opened a ticket for our team. A human agent will reply here and in the bot chat.",
               "ar": "فتحت طلبًا لفريق الدعم. سيرد عليك موظف هنا وفي محادثة البوت."},
-    "default": {"en": "I can help with deposits, withdrawals, swaps, P2P, fees and your account. Choose a suggestion below or describe the problem — or ask to talk to a human.",
-                "ar": "يمكنني مساعدتك في الإيداع والسحب والتبديل وP2P والرسوم وحسابك. اختر اقتراحًا بالأسفل أو صف المشكلة — أو اطلب التحدث مع موظف."},
+    "default": {"en": "I can help with deposits, withdrawals, swaps, fees and your account. Choose a suggestion below or describe the problem — or ask to talk to a human.",
+                "ar": "يمكنني مساعدتك في الإيداع والسحب والتبديل والرسوم وحسابك. اختر اقتراحًا بالأسفل أو صف المشكلة — أو اطلب التحدث مع موظف."},
 }
 KEYWORDS = [
     ("human", r"human|agent|operator|موظف|بشري|شخص حقيقي|оператор|человек|insan|temsilci"),

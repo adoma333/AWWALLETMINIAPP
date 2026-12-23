@@ -62,6 +62,7 @@ function Home() {
     } catch (e) { toast(errText(t, e), 'error'); }
   };
   const vip = fees?.vip;
+  const kycOn = config?.features?.kyc !== false;
   return (
     <main className="page">
       <div className="col center g6 profile-hero">
@@ -69,7 +70,7 @@ function Home() {
         <b style={{ fontSize: 23, fontWeight: 750, letterSpacing: '-.02em' }}>{me.first_name || me.name}</b>
         <span className="dim" style={{ fontSize: 14, fontWeight: 500 }} dir="ltr">{me.username ? `@${me.username}` : `ID ${me.id}`}</span>
         <span className="row g6" style={{ marginTop: 2 }}>
-          <button type="button" onClick={() => go('/settings/kyc')}><Pill tone={me.kyc_level ? 'g' : 'n'} icon={me.kyc_level ? 'shieldok' : 'idCard'}>{me.kyc_level ? t('verified') : t('not_verified')}</Pill></button>
+          {kycOn && <button type="button" onClick={() => go('/settings/kyc')}><Pill tone={me.kyc_level ? 'g' : 'n'} icon={me.kyc_level ? 'shieldok' : 'idCard'}>{me.kyc_level ? t('verified') : t('not_verified')}</Pill></button>}
           {me.vip && <VipBadge level={me.vip.level} name={`VIP ${me.vip.name}`} onClick={() => go('/fees')} />}
         </span>
       </div>
@@ -127,7 +128,7 @@ function Home() {
 /** Design sheet 05.7 — security centre: score ring, PIN / biometrics / whitelist / anti-phishing / phone, sessions. */
 function Security() {
   const { t } = useI18n();
-  const { me, setMe, toast } = useApp();
+  const { config, me, setMe, toast } = useApp();
   const ask = useConfirm();
   const [bio, setBio] = useState(false);
   const [sessions, setSessions] = useState(() => api.cached('/api/me/sessions') || null);
@@ -207,7 +208,7 @@ function Security() {
         <Li lead={<SqIcon name="key" color="gold" />} className="sm" title={t('anti_phishing')} sub={t('anti_phishing_sub')}
           right={<State on={Boolean(me.anti_phishing)} label={me.anti_phishing || t('set_up')} />} onClick={() => setSheet('code')} />
         <Li lead={<SqIcon name="phone" color="teal" />} className="sm" title={t('phone_verification')} right={<State on={Boolean(me.phone)} label={me.phone || t('verify')} />} onClick={verifyPhone} />
-        <Li lead={<SqIcon name="idCard" color="blue" />} className="sm" title={t('verify_identity')} right={<span className="dim" style={{ fontSize: 13 }}>{t(`kyc_level_${me.kyc_level}`)}</span>} chev onClick={() => go('/settings/kyc')} />
+        {config?.features?.kyc !== false && <Li lead={<SqIcon name="idCard" color="blue" />} className="sm" title={t('verify_identity')} right={<span className="dim" style={{ fontSize: 13 }}>{t(`kyc_level_${me.kyc_level}`)}</span>} chev onClick={() => go('/settings/kyc')} />}
       </div>
       <div className="h2"><span>{t('active_sessions')}</span>{sessions?.items?.some((d) => d.id !== sessions.current) && <button type="button" onClick={async () => {
         for (const d of sessions.items.filter((x) => x.id !== sessions.current)) await api.post(`/api/me/sessions/${d.id}/revoke`).catch(() => {});
@@ -233,7 +234,7 @@ function Security() {
       </Sheet>
       <Sheet open={sheet === 'code'} onClose={() => setSheet('')} title={t('anti_phishing')}>
         <span className="dim small center">{t('anti_phishing_explain')}</span>
-        <div className="card s2" style={{ fontSize: 13.5, lineHeight: 1.5 }}>🔐 <b>{code || t('your_code')}</b><br />{t('anti_phishing_example')}</div>
+        <div className="card s2" style={{ fontSize: 13.5, lineHeight: 1.5 }}><Icon name="lock" size={14} className="em" style={{ display: 'inline', verticalAlign: '-2px' }} /> <b>{code || t('your_code')}</b><br />{t('anti_phishing_example')}</div>
         <Input icon="key" value={code} onChange={(e) => setCode(e.target.value.replace(/[<>&]/g, '').slice(0, 20))} placeholder={t('anti_phishing_ph')} />
         <Btn w disabled={code.trim().length < 3} onClick={() => saveCode(code.trim())}>{t('save')}</Btn>
         {me.anti_phishing && <Btn w kind="danger" onClick={() => saveCode('')}>{t('remove')}</Btn>}
@@ -292,18 +293,19 @@ function AddressBook() {
 
 function Limits() {
   const { t } = useI18n();
-  const { me } = useApp();
+  const { me, config } = useApp();
+  const f = config?.features || {};
   const [l, setL] = useState(() => api.cached('/api/limits') || null);
   useEffect(() => { api.get('/api/limits').then(setL).catch(() => {}); }, []);
   return (
     <Page title={t('limits_title')}>
-      <div className="card row g12">
+      {f.kyc !== false && <div className="card row g12">
         <span className={`ic ${me.kyc_level ? 'g' : 'n'}`}><Icon name={me.kyc_level ? 'shieldok' : 'idCard'} size={19} /></span>
         <span className="grow"><small className="dim" style={{ fontSize: 12.5 }}>{t('verification_level')}</small><b style={{ display: 'block', fontSize: 15 }}>{t(`kyc_level_${me.kyc_level}`)}</b></span>
         {me.kyc_level < 2 && <Btn size="sm" kind="f" onClick={() => go('/settings/kyc')}>{t('raise_limits')}</Btn>}
-      </div>
+      </div>}
       {!l && <Skeleton h={220} r={22} />}
-      {l && [['withdraw', 'daily_withdraw', 'up'], ['transfer', 'daily_transfer', 'send'], ['p2p', 'daily_p2p', 'p2p']].map(([k, label, ic]) => {
+      {l && [['withdraw', 'daily_withdraw', 'up'], ['transfer', 'daily_transfer', 'send'], f.p2p !== false && ['p2p', 'daily_p2p', 'p2p']].filter(Boolean).map(([k, label, ic]) => {
         const used = Number(l[`${k}_used`] || 0);
         const lim = Number(l[`${k}_daily`] || 0);
         return (
@@ -321,6 +323,7 @@ function Limits() {
 
 function Fees() {
   const { t } = useI18n();
+  const { config } = useApp();
   const [f, setF] = useState(() => api.cached('/api/fees') || null);
   useEffect(() => { api.get('/api/fees').then(setF).catch(() => {}); }, []);
   if (!f) return <Page title={t('fees_vip')}><Skeleton h={190} r={26} /><Skeleton h={260} r={22} /></Page>;
@@ -364,7 +367,7 @@ function Fees() {
         <div className="kv"><span>{t('send_to_user')}</span><b className={Number(f.transfer) ? '' : 'ok'}>{Number(f.transfer) ? `${f.transfer}%` : t('free')}</b></div>
         <div className="kv"><span>{t('gift_title')}</span><b className={Number(f.gift) ? '' : 'ok'}>{Number(f.gift) ? `${f.gift}%` : t('free')}</b></div>
         <div className="kv"><span>{t('action_swap')}</span><b>{t('included_in_rate')}</b></div>
-        <div className="kv"><span>P2P</span><b dir="ltr">{f.p2p.maker_pct}% / {f.p2p.taker_pct}%</b></div>
+        {config?.features?.p2p !== false && <div className="kv"><span>P2P</span><b dir="ltr">{f.p2p.maker_pct}% / {f.p2p.taker_pct}%</b></div>}
       </div>
       <div className="h2"><span>{t('withdraw_fees')}</span></div>
       <div className="list">
@@ -451,7 +454,7 @@ const ago = (ts) => {
 /** Design sheet 05.4 — notifications grouped by category, unread dots, tap to open, read all. */
 function Notifications() {
   const { t } = useI18n();
-  const { setMe, me } = useApp();
+  const { config, setMe, me } = useApp();
   const [items, setItems] = useState(() => api.cached('/api/notifications')?.items || null);
   const [cat, setCat] = useState('all');
   useEffect(() => { api.get('/api/notifications').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
@@ -474,7 +477,7 @@ function Notifications() {
   return (
     <Page title={t('notifications')} right={unread ? <button type="button" className="em" style={{ fontSize: 13, fontWeight: 600 }} onClick={readAll}>{t('read_all')}</button> : null}>
       <div className="chips">
-        {[['all', t('all')], ['money', t('n_money')], ['p2p', 'P2P'], ['security', t('security')], ['news', t('n_news')]]
+        {[['all', t('all')], ['money', t('n_money')], config?.features?.p2p !== false && ['p2p', 'P2P'], ['security', t('security')], ['news', t('n_news')]].filter(Boolean)
           .map(([k, l]) => <button key={k} type="button" className={`chip ${cat === k ? 'on' : ''}`} onClick={() => setCat(k)}>{l}</button>)}
       </div>
       {!items && <Skeleton h={300} r={22} />}

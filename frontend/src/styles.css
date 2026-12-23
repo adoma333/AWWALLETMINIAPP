@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════════════════════════════
    ZOHRA WALLET — design system (1:1 with the brand design sheets)
-   Ember on void · Chakra Petch for figures & titles · Inter for text · IBM Plex Sans Arabic for RTL
+   Ember on void · Chakra Petch for figures & titles · Inter for text · Readex Pro for RTL
    ═══════════════════════════════════════════════════════════════════════════════════════════════ */
 :root {
   --ember: #FF8A00; --flame: #FF5A00; --void: #000; --s1: #141212; --s2: #1E1B19; --s3: #2A2623;
@@ -9,9 +9,9 @@
   --fill: rgba(255, 138, 0, .12); --line: rgba(255, 255, 255, .07); --track: rgba(255, 255, 255, .09);
   --on-ember: #1A0900; --nav-bg: rgba(12, 11, 10, .9); --sk-a: #1d1a17; --sk-b: #2c2723; --shadow: 0 1px 0 rgba(255, 255, 255, .03);
   --r: 22px; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
-  /* one family everywhere (like Telegram Wallet): Inter for text and figures, IBM Plex Sans Arabic for RTL; the logo keeps Chakra Petch */
-  --f-body: 'Inter Variable', 'Inter', 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --f-disp: 'Inter Variable', 'Inter', 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* one family everywhere (like Telegram Wallet): Inter for text and figures, Readex Pro for RTL; the logo keeps Chakra Petch */
+  --f-body: 'Inter Variable', 'Inter', 'Readex Pro Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-disp: 'Inter Variable', 'Inter', 'Readex Pro Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --f-logo: 'Chakra Petch', 'Inter', system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -21,7 +21,8 @@ html[data-theme='light'] {
   --track: rgba(0, 0, 0, .08); --nav-bg: rgba(255, 255, 255, .92); --sk-a: #e9e9ee; --sk-b: #f6f6f9; --on-ember: #1A0900;
   --shadow: 0 1px 2px rgba(16, 16, 24, .04), 0 4px 18px rgba(16, 16, 24, .04); color-scheme: light;
 }
-html[lang='ar'], html[lang='fa'] { --f-body: 'IBM Plex Sans Arabic', 'Inter Variable', system-ui, sans-serif; }
+/* Readex Pro: an Arabic face drawn for easy reading on small screens; figures stay in Inter so columns line up */
+html[lang='ar'], html[lang='fa'] { --f-body: 'Readex Pro Variable', 'Inter Variable', system-ui, sans-serif; --f-disp: 'Inter Variable', 'Readex Pro Variable', system-ui, sans-serif; line-height: 1.55; }
 
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { background: var(--void); color: var(--bone); font: 450 15px/1.45 var(--f-body); font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased;
@@ -482,3 +483,17 @@ html[data-theme='light'] .chip.on, html[data-theme='light'] .seg button.on { bac
 .list.set .li .t { white-space: normal; line-height: 1.3; }
 html[data-theme='light'] .toggle.on { background: var(--grad); } html[data-theme='light'] .toggle.on i { background: #fff; }
 .li .mission-n small { display: inline; margin: 0; }
+
+/* ─────────────── glass finish ─────────────── */
+/* a thin light edge on every surface, and warm light far behind the page: depth without blur on every card (cheap on old phones) */
+.card, .list { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .055), inset 0 0 0 1px rgba(255, 255, 255, .03), var(--shadow); }
+html[data-theme='light'] .card, html[data-theme='light'] .list { box-shadow: inset 0 0 0 1px rgba(16, 16, 24, .04), var(--shadow); }
+.app::before { content: ''; position: fixed; inset: -20vh 0 auto; height: 70vh; z-index: -1; pointer-events: none;
+  background: radial-gradient(60% 50% at 82% 10%, rgba(255, 110, 0, .10), transparent 70%), radial-gradient(50% 45% at 8% 45%, rgba(123, 97, 255, .06), transparent 70%); }
+.gift-art { display: grid; place-items: center; color: #fff; background: linear-gradient(150deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04)), var(--tint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 0 0 1px rgba(255, 255, 255, .1), 0 14px 34px -12px var(--tint); flex: none; }
+html[data-theme='light'] .gift-art { color: #2a1406; }
+/* comfortable touch: small round buttons keep their look and get a 44 px target */
+.ic.xs, .ic.sm, .chip, .btn.xs, .btn.sm { position: relative; }
+button.ic.xs::after, button.ic.sm::after, button.chip::after, .btn.xs::after, .btn.sm::after { content: ''; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }

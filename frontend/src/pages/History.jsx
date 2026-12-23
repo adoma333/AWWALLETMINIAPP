@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import Icon, { CoinIcon, NetIcon } from '../components/Icon';
 import TxRow, { IN_TYPES } from '../components/TxRow';
-import { Btn, Empty, HeadBtn, Page, Pill, SearchBox, Skeleton, SkeletonList, Status, Timeline, useCopy } from '../components/ui';
+import { Btn, Countdown, Empty, HeadBtn, Page, Pill, SearchBox, Skeleton, SkeletonList, Status, Timeline, useCopy } from '../components/ui';
 import { amt, dateTime, fiat, fiatCompact, shortAddr } from '../format';
 import { errText, useI18n } from '../i18n';
 import { go, match } from '../router';
@@ -34,6 +34,7 @@ function dayLabel(ts, t, lang) {
 /** Design sheet 05.2 — Activity: monthly in/out chart, filter chips, search, rows grouped by day. */
 function HistoryList({ query }) {
   const { t, lang } = useI18n();
+  const { config } = useApp();
   const [f, setF] = useState(FILTERS[query.type] !== undefined ? query.type : 'all');
   const [items, setItems] = useState(() => api.cached(`/api/txs?type=${FILTERS[FILTERS[query.type] !== undefined ? query.type : 'all']}&asset=${query.asset || ''}&before=0&limit=30`)?.items || null);
   const [more, setMore] = useState(true);
@@ -89,7 +90,7 @@ function HistoryList({ query }) {
         </div>
       )}
       <div className="chips">
-        {[['all', t('all')], ['in', t('received')], ['out', t('sent')], ['swap', t('filter_swaps')], ['p2p', 'P2P'], ['gifts', t('gifts')], ['earn', t('earn')]]
+        {[['all', t('all')], ['in', t('received')], ['out', t('sent')], ['swap', t('filter_swaps')], config?.features?.p2p !== false && ['p2p', 'P2P'], ['gifts', t('gifts')], config?.features?.earn !== false && ['earn', t('earn')]].filter(Boolean)
           .map(([k, l]) => <button key={k} type="button" className={`chip ${f === k ? 'on' : ''}`} onClick={() => setF(k)}>{l}</button>)}
       </div>
       {!items && <SkeletonList rows={6} />}
@@ -150,11 +151,14 @@ function TxDetail({ id }) {
   } else if (x.type === 'withdraw' && w) {
     const ws = w.status;
     const order = ['review', 'approved', 'processing', 'broadcast', 'completed'];
+    const held = ws === 'approved' && w.release_at > Date.now() / 1000;
+    const waiting = ws === 'approved' && !held && w.waiting;
     const at = order.indexOf(ws === 'stuck' ? 'broadcast' : ws);
     steps = [
       { title: t('step_requested'), sub: `${hm(w.created_at)} · ${t('pin_confirmed')}`, state: 'done' },
-      { title: ws === 'review' ? t('step_in_review') : t('step_review_passed'), sub: ws === 'review' ? t('step_in_review_sub') : t(w.reviewed === 'manual' ? 'reviewed_manual' : 'reviewed_auto'),
-        state: failed && at < 1 ? 'fail' : ws === 'review' ? 'now' : 'done' },
+      { title: t(held ? 'step_protected' : waiting ? 'step_waiting_coins' : 'step_review_passed'),
+        sub: held ? t('step_protected_sub', { time: hm(w.release_at) }) : waiting ? t('step_waiting_coins_sub') : t('reviewed_auto'),
+        state: failed && at < 2 ? 'fail' : held || waiting ? 'now' : 'done' },
       { title: t('step_on_chain'), sub: ws === 'broadcast' && conf != null && need ? t('x_of_y_confirmations', { n: conf, total: need }) : w.sent_at ? hm(w.sent_at) : '',
         state: failed ? (at >= 2 ? 'fail' : '') : ['processing', 'broadcast', 'stuck'].includes(ws) ? 'now' : ws === 'completed' ? 'done' : '' },
       { title: t('status_completed'), sub: w.done_at ? hm(w.done_at) : '', state: ws === 'completed' ? 'done' : '' },
@@ -179,11 +183,12 @@ function TxDetail({ id }) {
         {x.type === 'swap'
           ? <span className="mid" style={{ marginTop: 6, fontSize: 24 }} dir="ltr">{amt(x.amount)} {x.asset} → <span className="ok">{x.status === 'processing' ? '≈ ' : ''}{amt(x.amount2)} {x.asset2}</span></span>
           : <span className={`mid ${incoming ? 'ok' : ''}`} style={{ marginTop: 6 }} dir="ltr">{incoming ? '+' : '−'}{amt(x.amount)} {x.asset}</span>}
-        <span className="dim" style={{ fontSize: 13 }} dir="ltr">{x.usd_value ? `≈ ${fiat(x.usd_value)} · ` : ''}{dateTime(x.created_at)}</span>
+        <span className="dim" style={{ fontSize: 13 }}>{x.usd_value ? <><bdi dir="ltr">≈ {fiat(x.usd_value)}</bdi> · </> : null}<bdi>{dateTime(x.created_at)}</bdi></span>
         <span style={{ marginTop: 4 }}>{st === 'processing' && conf != null && need
           ? <Pill tone="y" icon="clock">{t('confirming_x_of_y', { n: conf, total: need })}</Pill> : <Status status={st} />}</span>
       </div>
       {steps && <div className="card"><Timeline steps={steps} /></div>}
+      {w?.status === 'approved' && w.release_at > Date.now() / 1000 && <HoldCard until={w.release_at} total={w.release_at - w.created_at} onEnd={load} />}
       {live && steps && <div className="prog indet" style={{ height: 4 }}><i /></div>}
       <div className="card tight">
         {x.counterparty_user && <div className="kv"><span>{incoming ? t('from_label') : t('to_label')}</span><b>{x.counterparty_user.name}</b></div>}
@@ -191,6 +196,9 @@ function TxDetail({ id }) {
         {x.network && <div className="kv"><span>{t('network')}</span><b className="row g6"><NetIcon network={x.network} size={16} />{net?.name || x.network}</b></div>}
         {x.memo && <CopyKV k={t('memo')} v={x.memo} />}
         {x.type !== 'swap' && <div className="kv"><span>{t('fee')}</span><b className={Number(x.fee) > 0 ? '' : 'ok'} dir="ltr">{Number(x.fee) > 0 ? `${amt(x.fee)} ${x.fee_asset || x.asset}` : x.meta?.voucher ? `${t('free')} · ${t('voucher')}` : t('free')}</b></div>}
+        {x.type === 'withdraw' && Number(x.fee) > 0 && w && <>
+          <div className="kv"><span>{t('network_fee')}</span><b dir="ltr">{amt(w.network_fee)} {x.asset}</b></div>
+          <div className="kv"><span>{t('service_fee')}</span><b dir="ltr">{amt(Math.max(0, Number(x.fee) - Number(w.network_fee || 0)))} {x.asset}</b></div></>}
         {x.meta?.rate && <div className="kv"><span>{t('rate')}</span><b dir="ltr">1 {x.asset} = {amt(x.meta.rate, 8)} {x.asset2}</b></div>}
         {x.meta?.apy && <div className="kv"><span>APY</span><b className="ok">{x.meta.apy}%</b></div>}
         {x.meta?.note && <div className="kv"><span>{t('note')}</span><b>{x.meta.note}</b></div>}
@@ -205,6 +213,22 @@ function TxDetail({ id }) {
       )}
       {x.type === 'send' && x.counterparty_user && <Btn kind="f" w icon="repeat" onClick={() => go(`/send/user?to_id=${x.counterparty_user.id}&asset=${x.asset}&amount=${x.amount}`)}>{t('send_again')}</Btn>}
     </Page>
+  );
+}
+
+/** A payout that waits a few minutes for the owner's protection: how long is left, and that it leaves by itself. */
+function HoldCard({ until, total, onEnd }) {
+  const { t } = useI18n();
+  return (
+    <Countdown until={until} onEnd={onEnd} render={(left) => (
+      <div className="card glow row g12">
+        <span className="ic"><Icon name="shield" size={20} /></span>
+        <span className="grow"><b style={{ fontSize: 14.5 }}>{t('hold_title')}</b>
+          <small className="dim" style={{ display: 'block', fontSize: 12.5 }}>{t('hold_sub')}</small>
+          <div className="prog" style={{ marginTop: 8, height: 5 }}><i style={{ width: `${100 - Math.min(100, (left / (total || 1)) * 100)}%` }} /></div></span>
+        <b className="disp em" dir="ltr">{left >= 3600 ? `${Math.floor(left / 3600)}:` : ''}{String(Math.floor((left % 3600) / 60)).padStart(2, '0')}:{String(Math.floor(left % 60)).padStart(2, '0')}</b>
+      </div>
+    )} />
   );
 }
 

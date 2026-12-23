@@ -187,7 +187,6 @@ DEFAULTS: dict = {
             {"key": "withdraw_status", "text": T(en="Where is my withdrawal?", ar="أين وصل سحبي؟")},
             {"key": "fees", "text": T(en="What are the fees?", ar="ما هي الرسوم؟")},
             {"key": "swap_how", "text": T(en="How do I swap coins?", ar="كيف أحوّل بين العملات؟")},
-            {"key": "p2p_how", "text": T(en="How does P2P work?", ar="كيف يعمل P2P؟")},
             {"key": "new_method", "text": T(en="Suggest a payment method", ar="اقتراح طريقة دفع جديدة")},
             {"key": "human", "text": T(en="Talk to a human", ar="التحدث مع موظف")},
         ],
@@ -205,8 +204,8 @@ DEFAULTS: dict = {
             es="Tu billetera cripto en Telegram: envía, intercambia, compra y regala en todas las grandes redes.",
         ),
         "description": T(
-            en="ZOHRA WALLET — the crypto wallet that lives in Telegram.\n\n• Send money to any contact as easily as a message\n• Swap and buy coins at sharp rates\n• P2P with escrow protection\n• Gifts and red packets\n• PIN, biometrics and 24/7 monitoring\n\nTap Start to open your wallet.",
-            ar="ZOHRA WALLET — المحفظة الرقمية التي تعيش داخل تيليجرام.\n\n• أرسل الأموال لأي جهة اتصال بسهولة الرسالة\n• بدّل واشترِ العملات بأفضل الأسعار\n• تداول P2P بحماية الضمان\n• هدايا وظروف حمراء\n• رمز سري وبصمة ومراقبة على مدار الساعة\n\nاضغط «ابدأ» لفتح محفظتك.",
+            en="ZOHRA WALLET — the crypto wallet that lives in Telegram.\n\n• Send money to any contact as easily as a message\n• Swap and buy coins at sharp rates\n• Unusual withdrawals wait a moment and can be cancelled\n• Gifts and red packets\n• PIN, biometrics and 24/7 monitoring\n\nTap Start to open your wallet.",
+            ar="ZOHRA WALLET — المحفظة الرقمية التي تعيش داخل تيليجرام.\n\n• أرسل الأموال لأي جهة اتصال بسهولة الرسالة\n• بدّل واشترِ العملات بأفضل الأسعار\n• هدايا وظروف حمراء\n• رمز سري وبصمة ومراقبة على مدار الساعة\n\nاضغط «ابدأ» لفتح محفظتك.",
         ),
     },
     "branding": {
