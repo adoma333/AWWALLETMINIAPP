@@ -71,7 +71,7 @@ def scan(net: dict) -> list[dict]:
 
 def _pace():
     if not config.TESTING:
-        time.sleep(0.1 if config.TRON_API_KEY else 1.0)
+        time.sleep(0.1 if config.TRON_API_KEY else 2.0)
 
 
 def _scan_address(nid: str, addr: str) -> list[dict]:

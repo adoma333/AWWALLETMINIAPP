@@ -216,31 +216,6 @@ def releases_latest():
     return {"version": m.get("version"), "notes": m.get("notes"), "files": m.get("files") or {}, "published_at": m.get("published_at")}
 
 
-@app.post("/api/releases/upload/{name}")
-async def releases_upload(name: str, request: Request, x_release_key: str = Header(default="")):
-    releases.check_key(x_release_key)
-    return await releases.upload(name, request.stream())
-
-
-@app.post("/api/releases/publish")
-def releases_publish(body: dict = Body(...), x_release_key: str = Header(default="")):
-    releases.check_key(x_release_key)
-    return releases.publish(str(body.get("version") or ""), str(body.get("notes") or ""))
-
-
-@app.get("/api/releases/keystore")
-def releases_keystore(x_release_key: str = Header(default="")):
-    releases.check_key(x_release_key)
-    return releases.keystore() or {}
-
-
-@app.post("/api/releases/keystore")
-def releases_keystore_store(body: dict = Body(...), x_release_key: str = Header(default="")):
-    releases.check_key(x_release_key)
-    releases.store_keystore(str(body.get("b64") or ""), str(body.get("password") or ""))
-    return {"ok": True}
-
-
 # ───────────────────────── sign-in outside Telegram ─────────────────────────
 def _web_login_on():
     if not settings.get("auth").get("web_login", True):

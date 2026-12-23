@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "Il reprend tout seul, rien à faire",
   "service_fee": "Frais de service",
   "hold_title": "Délai de sécurité",
-  "hold_sub": "Il part tout seul à la fin du délai. Ce n’est pas vous ? Annulez maintenant."
+  "hold_sub": "Il part tout seul à la fin du délai. Ce n’est pas vous ? Annulez maintenant.",
+  "err_swap_minimum": "Pour {asset}, il faut actuellement au moins ${min}. Essayez un montant plus élevé."
 }

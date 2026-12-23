@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "It continues by itself, nothing to do",
   "service_fee": "Service fee",
   "hold_title": "Security hold",
-  "hold_sub": "It leaves by itself when the time is up. Not you? Cancel it now."
+  "hold_sub": "It leaves by itself when the time is up. Not you? Cancel it now.",
+  "err_swap_minimum": "For {asset} the exchange currently needs at least ${min}. Try a larger amount."
 }

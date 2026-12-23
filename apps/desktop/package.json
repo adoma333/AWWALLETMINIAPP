@@ -7,10 +7,74 @@
   "private": true,
   "author": "Zohra Wallet",
   "devDependencies": {
-    "@electron/packager": "18.3.6",
-    "electron": "33.2.1",
-    "pe-library": "2.0.1",
-    "resedit": "3.1.0"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
   },
-  "type": "commonjs"
+  "build": {
+    "appId": "app.zohra.wallet",
+    "productName": "Zohra Wallet",
+    "copyright": "Zohra Wallet",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "config.json",
+      "icon.png"
+    ],
+    "asar": true,
+    "publish": null,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "zohra-wallet-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Zohra Wallet",
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.icns",
+      "category": "public.app-category.finance",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "zohra-wallet-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Scan QR codes to send and receive crypto."
+      }
+    },
+    "dmg": {
+      "title": "Zohra Wallet"
+    }
+  }
 }

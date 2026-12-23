@@ -35,21 +35,12 @@ function Apps() {
           ['Size', (r) => (files[r[0]] ? `${(files[r[0]].size / 1048576).toFixed(1)} MB` : '—'), 'r'],
           ['', (r) => files[r[0]] && <a href={files[r[0]].url}>Download</a>],
         ]} />
-        <p className="dim small">Android signing key: {data.has_keystore ? <Badge tone="ok">stored on this server</Badge> : <Badge tone="warn">created on the first build</Badge>}</p>
+        <p className="dim small">Android signing key: {data.has_keystore ? <Badge tone="ok">stored on this server</Badge> : <Badge tone="warn">created on the first release</Badge>}</p>
       </Card>
-      <Card title="Build new versions with GitHub Actions (free)">
-        <ol className="steps">
-          <li>On GitHub open your repository → <b>Settings → Secrets and variables → Actions → New repository secret</b> and add these two:
-            <div className="kv">
-              <div><span>ZOHRA_URL</span><b><Copy text={data.server_url}>{data.server_url}</Copy></b></div>
-              <div><span>ZOHRA_RELEASE_KEY</span><b>{data.release_key ? <Copy text={data.release_key}>{data.release_key.slice(0, 10)}…</Copy> : <span className="dim">only the owner can see it</span>}</b></div>
-            </div>
-          </li>
-          <li>Open <b>Actions → Build apps → Run workflow</b>, enter a version higher than the current one (e.g. 1.0.1) and what is new.</li>
-          <li>About 15 minutes later the files appear above and on the download page, you get a message in the admin chat, and installed apps offer the update.</li>
-        </ol>
-        <p className="dim small">The interface itself (every screen) updates instantly for all apps when you update the server; new builds are only needed when the
-          app shells change. Keep the release key secret: it lets someone publish files on your download page.</p>
+      <Card title="How new versions are made">
+        <p className="dim small">Change the number in <b>apps/VERSION</b> on GitHub. The apps are then built and opened once on real Windows, macOS and Android systems;
+          only if that works does this server fetch them, sign the Android app with a key that never leaves it, and publish them here. No secret is stored on GitHub.
+          Every screen of the wallet updates by itself; new app builds are only needed when the app shell changes.</p>
       </Card>
     </div>
   );

@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "Continua sozinho, nada a fazer",
   "service_fee": "Taxa de serviço",
   "hold_title": "Espera de segurança",
-  "hold_sub": "Sai sozinho quando o tempo acabar. Não foi você? Cancele agora."
+  "hold_sub": "Sai sozinho quando o tempo acabar. Não foi você? Cancele agora.",
+  "err_swap_minimum": "Para {asset}, no momento é preciso pelo menos ${min}. Tente um valor maior."
 }

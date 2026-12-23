@@ -89,6 +89,7 @@ RAW_USD: dict[str, Decimal] = {}
 SOURCES = {"binance": _binance, "okx": _okx, "bybit": _bybit, "kucoin": _kucoin, "coingecko": _coingecko}
 MIN_INTERVAL = {"coingecko": 120}  # the public aggregator API is rate-limited; its last answer is reused in between
 _CACHE: dict[str, tuple[float, dict]] = {}
+_REST: dict[str, float] = {}  # a source that refuses us (some block whole countries) is asked again later, not every minute
 
 
 def _fetch(name: str, fn, syms: dict) -> dict:
@@ -106,12 +107,13 @@ def refresh() -> dict:
     per_asset: dict[str, dict] = {}
     for name in cfg.get("sources", list(SOURCES)):
         fn = SOURCES.get(name)
-        if not fn:
+        if not fn or _REST.get(name, 0) > time.time():
             continue
         try:
             for aid, (price, ch) in _fetch(name, fn, syms).items():
                 per_asset.setdefault(aid, {})[name] = (price, ch)
         except Exception as e:  # one source down is normal
+            _REST[name] = time.time() + (1800 if isinstance(e, ValueError) or "403" in str(e) or "451" in str(e) else 60)
             log.warning("price source %s failed: %s", name, e)
     now = db.now()
     with db.tx():

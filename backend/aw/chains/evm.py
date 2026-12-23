@@ -18,7 +18,7 @@ from ..money import D
 from .base import ChainError, NotSent, ambiguous, event, first_ok, http_post, log, state_get, state_set
 
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-LOG_RANGE = {"eth": 400, "bsc": 1500, "polygon": 1500, "arbitrum": 4000, "base": 1500, "avax": 1500, "optimism": 1500,
+LOG_RANGE = {"eth": 400, "bsc": 1500, "polygon": 1500, "arbitrum": 10000, "base": 1500, "avax": 1500, "optimism": 1500,
              "linea": 1000, "scroll": 1000, "unichain": 3000, "opbnb": 3000, "mantle": 1500, "gnosis": 1000,
              "sonic": 2000, "cronos": 1000}
 # OP-stack chains charge an extra L1 data fee on top of gas × price (read from the GasPriceOracle predeploy)
@@ -99,7 +99,12 @@ def scan(net: dict) -> list[dict]:
     tip = head(nid) - HEAD_LAG
     for _ in range(8):  # after an outage: several ranges per cycle until it has caught up
         before = state_get(f"evm:{nid}:logs")
-        out += _scan_logs(nid, tip)
+        try:
+            out += _scan_logs(nid, tip)
+        except ChainError as e:
+            if not _ahead(e):
+                raise
+            break  # the same blocks are read a few seconds later, nothing is skipped
         now = int(state_get(f"evm:{nid}:logs", tip))
         if now >= tip or str(now) == str(before):
             break
@@ -115,13 +120,20 @@ def _listed_contracts(nid: str) -> list[str]:
                                         "AND contract != ''", (nid,))]
 
 
+def _ahead(err) -> bool:
+    """The server that answered has not seen the newest block yet."""
+    return any(x in str(err).lower() for x in ("beyond current head", "invalid block range", "from block is greater", "fromblock is greater"))
+
+
 def _get_logs(nid: str, flt: dict) -> list:
     """Token transfers into our addresses. Public RPCs that refuse an open search get the listed token contracts;
     unlisted tokens are then found when the user pastes the hash (Deposit → check a transaction)."""
     if nid not in _NEEDS_ADDRESS:
         try:
-            return rpc(nid, "eth_getLogs", [flt], fallback=False) or []
+            return rpc(nid, "eth_getLogs", [flt]) or []
         except ChainError as e:
+            if _ahead(e):
+                raise
             if "address" in str(e).lower() or "-32701" in str(e):
                 _NEEDS_ADDRESS.add(nid)
     contracts = _listed_contracts(nid)

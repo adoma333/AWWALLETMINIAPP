@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "Es geht von selbst weiter, du musst nichts tun",
   "service_fee": "Servicegebühr",
   "hold_title": "Sicherheitswartezeit",
-  "hold_sub": "Sie geht nach Ablauf von selbst raus. Nicht von dir? Brich sie jetzt ab."
+  "hold_sub": "Sie geht nach Ablauf von selbst raus. Nicht von dir? Brich sie jetzt ab.",
+  "err_swap_minimum": "Für {asset} sind derzeit mindestens ${min} nötig. Versuche einen höheren Betrag."
 }

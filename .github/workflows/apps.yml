@@ -1,171 +1,155 @@
-# Builds the Zohra Wallet apps on GitHub's free runners and publishes them on your own server:
-#   Android APK (signed with a key kept on your server) · Windows · macOS (Apple Silicon + Intel)
-# The download page is https://<your domain>/get/ and installed apps offer the update themselves.
-#
-# One-time setup (Settings → Secrets and variables → Actions):
-#   secret ZOHRA_URL          https://your-domain           (Admin panel → Ops → Apps shows both values)
-#   secret ZOHRA_RELEASE_KEY  zr_…
-# Then: Actions → "Build apps" → Run workflow → version (e.g. 1.0.0).
+# Builds the apps and opens each of them on a real system before anybody gets them:
+#   Android 10 and 14 (emulator) · Windows · macOS (Apple Silicon and Intel)
+# Starts by itself when apps/ changes; a new number in apps/VERSION makes a new release `apps-v<version>`, which the
+# server fetches, signs (the Android key never leaves the server) and publishes. No secrets are needed here.
 name: Build apps
 
 on:
+  push:
+    paths: ['apps/**', '.github/workflows/apps.yml']
   workflow_dispatch:
-    inputs:
-      version:
-        description: Version (e.g. 1.0.0) — must be higher than the last one
-        required: true
-        default: 1.0.0
-      notes:
-        description: What's new (shown to admins)
-        required: false
-        default: ''
-      android:
-        description: Build Android
-        type: boolean
-        default: true
-      desktop:
-        description: Build Windows and macOS
-        type: boolean
-        default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: zohra-apps
-  cancel-in-progress: false
-
-env:
-  ZOHRA_URL: ${{ secrets.ZOHRA_URL }}
-  ZOHRA_RELEASE_KEY: ${{ secrets.ZOHRA_RELEASE_KEY }}
-  VERSION: ${{ inputs.version }}
+  group: zohra-apps-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.v.outputs.code }}
-    steps:
-      - id: v
-        name: Check version and server
-        run: |
-          [[ "$VERSION" =~ ^[0-9]{1,3}\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "::error::Version must look like 1.2.3 (minor and patch up to 99)"; exit 1; }
-          [ -n "$ZOHRA_URL" ] && [ -n "$ZOHRA_RELEASE_KEY" ] || { echo "::error::Add the ZOHRA_URL and ZOHRA_RELEASE_KEY secrets (Admin panel → Ops → Apps)"; exit 1; }
-          IFS=. read -r A B C <<< "$VERSION"; echo "code=$((A * 10000 + B * 100 + C))" >> "$GITHUB_OUTPUT"
-          curl -fsS "$ZOHRA_URL/api/releases/latest" -o latest.json || { echo "::error::Cannot reach $ZOHRA_URL"; exit 1; }
-          curl -fsS -H "X-Release-Key: $ZOHRA_RELEASE_KEY" "$ZOHRA_URL/api/releases/keystore" -o /dev/null || { echo "::error::The release key was refused by $ZOHRA_URL"; exit 1; }
-          cat latest.json
-
   android:
-    needs: check
-    if: inputs.android
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+        with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - name: Signing key (kept on your server, created on the first build)
+        with: { gradle-version: '8.7' }
+      - name: Build (unsigned, plus a copy signed with a throw-away key for the test)
         run: |
-          curl -fsS -H "X-Release-Key: $ZOHRA_RELEASE_KEY" "$ZOHRA_URL/api/releases/keystore" -o ks.json
-          if [ "$(jq -r '.b64 // empty' ks.json)" = "" ]; then
-            PASS=$(openssl rand -hex 16)
-            keytool -genkeypair -keystore release.jks -storetype PKCS12 -alias zohra -keyalg RSA -keysize 4096 -validity 36500 \
-              -storepass "$PASS" -keypass "$PASS" -dname "CN=Zohra Wallet, O=Zohra Wallet" >/dev/null
-            jq -n --arg b64 "$(base64 -w0 release.jks)" --arg password "$PASS" '{b64:$b64,password:$password}' > new.json
-            curl -fsS -X POST -H "X-Release-Key: $ZOHRA_RELEASE_KEY" -H "Content-Type: application/json" --data @new.json "$ZOHRA_URL/api/releases/keystore" >/dev/null \
-              || curl -fsS -H "X-Release-Key: $ZOHRA_RELEASE_KEY" "$ZOHRA_URL/api/releases/keystore" -o ks.json
-            rm -f new.json
-          fi
-          if [ -s ks.json ] && [ "$(jq -r '.b64 // empty' ks.json)" != "" ]; then
-            jq -r .b64 ks.json | base64 -d > release.jks
-            PASS=$(jq -r .password ks.json)
-          fi
-          echo "::add-mask::$PASS"
-          echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
-          rm -f ks.json
-      - name: Build APK
-        run: |
-          gradle -p apps/android --no-daemon assembleRelease \
-            -PserverUrl="$ZOHRA_URL" -PversionCode="${{ needs.check.outputs.code }}" -PversionName="$VERSION" \
-            -PstoreFile="$GITHUB_WORKSPACE/release.jks" -PstorePassword="$KS_PASS" -PkeyAlias=zohra -PkeyPassword="$KS_PASS"
-          cp apps/android/app/build/outputs/apk/release/app-release.apk zohra-wallet.apk
-          rm -f release.jks
-          ls -la zohra-wallet.apk
-      - name: Upload to your server
-        run: |
-          curl -fsS --retry 3 -X POST -H "X-Release-Key: $ZOHRA_RELEASE_KEY" --data-binary @zohra-wallet.apk "$ZOHRA_URL/api/releases/upload/zohra-wallet.apk"
+          V=$(tr -d '[:space:]' < apps/VERSION); IFS=. read -r A B C <<< "$V"
+          [[ "$V" =~ ^[0-9]{1,3}\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "::error::apps/VERSION must look like 1.2.3"; exit 1; }
+          gradle -p apps/android --no-daemon assembleRelease -PserverUrl="$(tr -d '[:space:]' < apps/server.txt)" -PversionCode=$((A * 10000 + B * 100 + C)) -PversionName="$V"
+          mkdir -p dist test
+          cp apps/android/app/build/outputs/apk/release/app-release-unsigned.apk dist/zohra-wallet.apk
+          keytool -genkeypair -keystore t.p12 -storetype PKCS12 -alias t -keyalg RSA -validity 9 -storepass testtest -dname CN=test
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" sign --ks t.p12 --ks-pass pass:testtest --out test/test.apk dist/zohra-wallet.apk
+          ls -la dist test
       - uses: actions/upload-artifact@v4
-        with:
-          name: android-${{ inputs.version }}
-          path: zohra-wallet.apk
-          retention-days: 14
+        with: { name: app-android, path: dist/zohra-wallet.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: test-apk, path: test/test.apk, retention-days: 2 }
 
-  desktop:
-    needs: check
-    if: inputs.desktop
+  android-test:
+    needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { api: [29, 34] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: test-apk }
+      - name: Allow the emulator to use the processor directly
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash apps/test/android.sh test.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-android-${{ matrix.api }}", path: shots, retention-days: 14 }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Package Windows and macOS
+        with: { node-version: 22 }
+      - name: Build the installer
         working-directory: apps/desktop
         run: |
           npm ci --no-audit --no-fund --loglevel=error
-          jq -n --arg s "$ZOHRA_URL" '{server:$s}' > config.json
-          jq --arg v "$VERSION" '.version=$v' package.json > p.json && mv p.json package.json
-          PKG=(npx @electron/packager . "Zohra Wallet" --out=out --overwrite --asar --app-version="$VERSION" --ignore='^/out' --ignore='stamp-icon' --quiet)
-          "${PKG[@]}" --platform=win32 --arch=x64
-          "${PKG[@]}" --platform=darwin --arch=arm64 --icon=icon.icns --app-bundle-id=app.zohra.wallet --app-category-type=public.app-category.finance
-          "${PKG[@]}" --platform=darwin --arch=x64 --icon=icon.icns --app-bundle-id=app.zohra.wallet --app-category-type=public.app-category.finance
-          node stamp-icon.mjs "out/Zohra Wallet-win32-x64/Zohra Wallet.exe"
-      - name: Ad-hoc sign the macOS apps (lets Apple Silicon open them)
-        working-directory: apps/desktop
-        env:
-          GH_TOKEN: ${{ github.token }}
+          node -e "const f=require('fs');f.writeFileSync('config.json',JSON.stringify({server:f.readFileSync('../server.txt','utf8').trim()}));const p=JSON.parse(f.readFileSync('package.json'));p.version=f.readFileSync('../VERSION','utf8').trim();f.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          npx electron-builder --win --publish never
+          ls -la out
+      - name: Install it silently and use it
         run: |
-          URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/indygreg/apple-platform-rs/releases?per_page=30" \
-            | grep -o 'https://[^"]*apple-codesign-[0-9.]*-x86_64-unknown-linux-musl.tar.gz' | head -1 || true)
-          if [ -n "$URL" ] && curl -fsSL "$URL" -o rcs.tgz && tar -xzf rcs.tgz; then
-            RCS=$(find . -type f -name rcodesign | head -1)
-            for a in out/*darwin*/*.app; do "$RCS" sign "$a" && echo "signed $a" || echo "::warning::could not sign $a"; done
-          else
-            echo "::warning::rcodesign unavailable — macOS builds stay unsigned (right-click → Open still works)"
-          fi
-      - name: Zip and upload to your server
-        working-directory: apps/desktop/out
-        run: |
-          zip -qry ../../../zohra-wallet-windows.zip "Zohra Wallet-win32-x64"
-          zip -qry ../../../zohra-wallet-mac-arm64.zip "Zohra Wallet-darwin-arm64"
-          zip -qry ../../../zohra-wallet-mac-x64.zip "Zohra Wallet-darwin-x64"
-          cd ../../..
-          for f in zohra-wallet-windows.zip zohra-wallet-mac-arm64.zip zohra-wallet-mac-x64.zip; do
-            ls -la "$f"
-            curl -fsS --retry 3 -X POST -H "X-Release-Key: $ZOHRA_RELEASE_KEY" --data-binary @"$f" "$ZOHRA_URL/api/releases/upload/$f"
-          done
+          powershell -Command "Start-Process -Wait -FilePath 'apps\desktop\out\zohra-wallet-setup.exe' -ArgumentList '/S'"
+          EXE="$(cygpath "$LOCALAPPDATA")/Programs/zohra-wallet-desktop/Zohra Wallet.exe"
+          [ -f "$EXE" ] || { find "$(cygpath "$LOCALAPPDATA")/Programs" -maxdepth 2; exit 1; }
+          node apps/test/desktop.mjs "$(cygpath -w "$EXE")" "$(tr -d '[:space:]' < apps/server.txt)" shots
       - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-${{ inputs.version }}
-          path: zohra-wallet-*.zip
-          retention-days: 14
+        if: always()
+        with: { name: shots-windows, path: shots, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: app-windows, path: apps/desktop/out/zohra-wallet-setup.exe, retention-days: 7 }
 
-  publish:
-    needs: [android, desktop]
-    if: always() && (needs.android.result == 'success' || needs.desktop.result == 'success')
-    runs-on: ubuntu-latest
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
-      - name: Publish on your server (download page + in-app update)
-        env:
-          NOTES: ${{ inputs.notes }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build both images
+        working-directory: apps/desktop
         run: |
-          jq -n --arg v "$VERSION" --arg n "$NOTES" '{version:$v,notes:$n}' > body.json
-          curl -fsS -X POST -H "X-Release-Key: $ZOHRA_RELEASE_KEY" -H "Content-Type: application/json" --data @body.json "$ZOHRA_URL/api/releases/publish"
-          echo "Download page: $ZOHRA_URL/get/" >> "$GITHUB_STEP_SUMMARY"
+          npm ci --no-audit --no-fund --loglevel=error
+          node -e "const f=require('fs');f.writeFileSync('config.json',JSON.stringify({server:f.readFileSync('../server.txt','utf8').trim()}));const p=JSON.parse(f.readFileSync('package.json'));p.version=f.readFileSync('../VERSION','utf8').trim();f.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          npx electron-builder --mac --publish never
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: app-mac, path: apps/desktop/out/zohra-wallet-mac-*.dmg, retention-days: 7 }
+
+  mac-test:
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: app-mac, path: dmg }
+      - name: Copy it out of the image like a person and use it
+        run: |
+          (cd apps/desktop && ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
+          hdiutil attach -nobrowse -mountpoint /tmp/z "dmg/zohra-wallet-mac-${{ matrix.arch }}.dmg"
+          cp -R "/tmp/z/Zohra Wallet.app" /Applications/ && hdiutil detach /tmp/z
+          codesign --verify --deep --strict "/Applications/Zohra Wallet.app" && echo "signature is intact"
+          file "/Applications/Zohra Wallet.app/Contents/MacOS/Zohra Wallet"
+          node apps/test/desktop.mjs "/Applications/Zohra Wallet.app/Contents/MacOS/Zohra Wallet" "$(tr -d '[:space:]' < apps/server.txt)" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-mac-${{ matrix.arch }}", path: shots, retention-days: 14 }
+
+  release:
+    needs: [android-test, windows, mac-test]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'app-*', path: files, merge-multiple: true }
+      - name: Release for the server to fetch (an existing version is never changed)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          T="apps-v$(tr -d '[:space:]' < apps/VERSION)"
+          (cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          if gh release view "$T" >/dev/null 2>&1; then echo "$T exists already; raise apps/VERSION to publish"; exit 0; fi
+          gh release create "$T" files/* --prerelease --target "$GITHUB_SHA" --title "Apps ${T#apps-v}" --notes "Built and tested by GitHub Actions. Get the apps from the wallet's download page; the Android file here is not signed yet."

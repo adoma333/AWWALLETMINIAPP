@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "Kendiliğinden devam eder, yapman gereken bir şey yok",
   "service_fee": "Hizmet ücreti",
   "hold_title": "Güvenlik beklemesi",
-  "hold_sub": "Süre dolunca kendiliğinden gönderilir. Sen değil misin? Hemen iptal et."
+  "hold_sub": "Süre dolunca kendiliğinden gönderilir. Sen değil misin? Hemen iptal et.",
+  "err_swap_minimum": "{asset} için şu anda en az ${min} gerekiyor. Daha yüksek bir tutar deneyin."
 }

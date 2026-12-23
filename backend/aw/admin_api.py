@@ -349,13 +349,10 @@ def _abi_string(hexdata: str) -> str:
 
 @router.get("/releases")
 def admin_releases(authorization: str = Header(default="")):
-    """Everything the owner needs to connect GitHub Actions builds to this server."""
     from . import releases
 
-    a = _admin(authorization, "settings")
-    owner = a.get("role") == "owner"
-    return {"latest": releases.latest(), "server_url": config.WEBAPP_URL, "release_key": releases.release_key() if owner else None,
-            "has_keystore": bool(releases.keystore()), "download_page": f"{config.WEBAPP_URL}/get/"}
+    _admin(authorization, "settings")
+    return {"latest": releases.latest(), "has_keystore": bool(releases.keystore()), "download_page": f"{config.WEBAPP_URL}/get/"}
 
 
 @router.post("/coins/sync")

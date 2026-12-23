@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "会自动继续，无需操作",
   "service_fee": "服务费",
   "hold_title": "安全等待",
-  "hold_sub": "时间一到会自动发出。不是你本人操作？请立即取消。"
+  "hold_sub": "时间一到会自动发出。不是你本人操作？请立即取消。",
+  "err_swap_minimum": "{asset} 目前至少需要 ${min}。请尝试更大的金额。"
 }

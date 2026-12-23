@@ -123,6 +123,9 @@ UNIT
     [ "$i" = 30 ] && fail "the API did not come back — see: aw-wallet logs"
   done
 
+  step "apps for Android, Windows and macOS"
+  bash "$APP_DIR/deploy/fetch-apps.sh" || echo "${R}  the apps were not updated (the wallet itself is fine)${N}"
+
   BUILD="$(cat "$APP_DIR/frontend/dist/version.json" 2>/dev/null || echo '?')"
   echo "${G}✓ updated to $(git -C "$APP_DIR" log -1 --format='%h · %s' | cut -c1-90)${N}"
   echo "  app build: $BUILD"

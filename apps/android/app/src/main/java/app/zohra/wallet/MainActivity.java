@@ -92,6 +92,12 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                 if (req.isForMainFrame()) view.loadUrl("file:///android_asset/offline.html");
             }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                recreate(); // low memory: Android stopped the page, show it again instead of closing the app
+                return true;
+            }
         });
 
         web.setWebChromeClient(new WebChromeClient() {

@@ -691,25 +691,34 @@ def test_sign_in_outside_telegram_with_bot_approval_and_google(api, client, monk
     assert client.post("/api/login/poll", json={"code": dev["code"]}).json()["status"] == "approved"
 
 
-def test_app_releases_upload_publish_and_signing_key(client):
+def test_app_releases_are_only_taken_from_this_machine(client, monkeypatch, tmp_path):
     from aw import releases
 
-    key = {"X-Release-Key": releases.release_key()}
-    assert client.post("/api/releases/upload/zohra-wallet.apk", content=b"PK\x03\x04apk", headers={"X-Release-Key": "zr_wrong"}).status_code == 401
-    assert client.post("/api/releases/upload/evil.sh", content=b"x", headers=key).status_code == 400
-    r = client.post("/api/releases/upload/zohra-wallet.apk", content=b"PK\x03\x04" + b"a" * 1000, headers=key).json()
-    assert r["size"] == 1004
-    m = client.post("/api/releases/publish", json={"version": "1.2.3", "notes": "First"}, headers=key).json()
-    assert m["files"]["android"]["url"] == "/dl/zohra-wallet.apk?v=1.2.3"
+    monkeypatch.setattr(releases, "DIR", tmp_path / "public")
+    calls = []
+
+    def run(cmd, **env):
+        calls.append(cmd)
+        if cmd[0] == "keytool":
+            open(cmd[cmd.index("-keystore") + 1], "wb").write(b"k" * 300)
+        assert env.get("KS", "") not in cmd or "KS" not in env  # the password is never visible in the process list
+        return "Signer #1 certificate SHA-256 digest: " + "ab" * 32
+
+    monkeypatch.setattr(releases, "_run", run)
+    for v in ("1.2.3", "1.2.4"):
+        src = tmp_path / v
+        src.mkdir()
+        (src / "zohra-wallet.apk").write_bytes(b"PK" + v.encode())
+        (src / "evil.sh").write_bytes(b"x")
+        m = releases.take(str(src), v, "First")
+        assert not (src / "release.p12").exists()
+    assert m["files"]["android"]["url"] == "/dl/zohra-wallet.apk?v=1.2.4" and [c[0] for c in calls].count("keytool") == 1  # one key for ever
     pub = client.get("/api/releases/latest").json()
-    assert pub["version"] == "1.2.3" and "windows" not in pub["files"]
-    assert client.get("/api/releases/keystore", headers=key).json() == {}
-    ks = {"b64": "A" * 200, "password": "p" * 24}
-    assert client.post("/api/releases/keystore", json=ks, headers=key).status_code == 200
-    assert client.get("/api/releases/keystore", headers=key).json()["password"] == "p" * 24
-    assert client.post("/api/releases/keystore", json=ks, headers=key).status_code == 400  # never replaced
-    h = {"Authorization": "Bearer " + admin_auth.session_for(999)["token"]}
-    assert client.get("/api/admin/releases", headers=h).json()["release_key"] == releases.release_key()
+    assert pub["version"] == "1.2.4" and "windows" not in pub["files"] and sorted(p.name for p in (tmp_path / "public").iterdir()) == ["latest.json", "zohra-wallet.apk"]
+    assert client.post("/api/releases/upload/zohra-wallet.apk", content=b"PK").status_code in (404, 405)
+    assert client.get("/api/releases/keystore").status_code == 404
+    with pytest.raises(AppError):
+        releases.store_keystore("A" * 200, "p" * 24)  # never replaced
 
 
 def test_admin_check_tx_credits_the_owner_without_the_user(api, monkeypatch):

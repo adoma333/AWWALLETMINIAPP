@@ -274,3 +274,29 @@ def test_provider_down_means_no_price_not_a_fake_swap(api, monkeypatch):
     fund(704, "TON", "20")
     hold(ton_TON="20")
     assert a.post("/api/swap/quote", {"from": "TON", "to": "LTC", "amount": "20"}).json()["error"] == "liquidity_limited"
+
+
+def test_minimum_of_one_network_uses_another_wallet_or_says_the_amount(api, monkeypatch):
+    ex = Exchange(monkeypatch, origin="bsc")
+    real = ex.call
+
+    def call(method, path, body=None, params=None):
+        if path == "/v0/tokens":
+            return real(method, path) + [
+                {"blockchain": "tron", "symbol": "USDT", "assetId": "usdt-tron", "decimals": 6, "contractAddress": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"},
+                {"blockchain": "bsc", "symbol": "BNB(DEPRECATED)", "assetId": "old", "decimals": 18}, {"blockchain": "bsc", "symbol": "BNB", "assetId": "bnb", "decimals": 18}]
+        if path == "/v0/quote" and body["originAsset"] == "usdt-tron":
+            raise ChainError('400 {"message":"Temporary swap limits: minimum swap amount is $100"}')
+        return real(method, path, body, params)
+
+    monkeypatch.setitem(realswap.HTTP, "call", call)
+    a = api(720)
+    fund(720, "USDT", "20")
+    ex.out = 3_960_000_000
+    hold(tron_USDT="30", bsc_USDT="25")
+    q = a.ok("post", "/api/swap/quote", {"from": "USDT", "to": "TON", "amount": "20"})
+    assert q["real"] and db.jl(db.val("SELECT route FROM quotes WHERE id=?", (q["id"],)))["from"] == "bsc"
+    hold(tron_USDT="30")
+    r = a.post("/api/swap/quote", {"from": "USDT", "to": "TON", "amount": "20"}).json()
+    assert r["error"] == "swap_minimum" and r["params"]["min"] == "100"
+    assert [p["token"] for p in realswap.places("BNB")] == ["bnb"]

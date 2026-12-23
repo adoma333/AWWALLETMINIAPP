@@ -70,14 +70,16 @@ def http_post(url: str, body=None, headers: dict | None = None, timeout: float =
 
 def first_ok(urls: list[str], call):
     """Try each provider in turn; the one that answered last time goes first."""
-    last = None
+    last = []
     for u in sorted(urls, key=lambda x: _BAD.get(x, 0) > time.time()):
         try:
             return call(u)
         except ChainError as e:
-            last = e
+            last.append(e)
             _BAD[u] = time.time() + 60
-    raise last or ChainError("no provider configured")
+    if len(last) == 1:
+        raise last[0]
+    raise ChainError(" | ".join(str(e)[:160] for e in last) or "no provider configured") from (last[-1] if last else None)
 
 
 _BAD: dict[str, float] = {}

@@ -151,15 +151,12 @@ A database backup runs every day at 03:17 and is kept for 14 days. **To restore 
 - **The interface updates itself.** The apps are thin, secure shells around your server, so every screen updates as soon as you update the server.
 - **iPhone** installs from Safari with Share → *Add to Home Screen*.
 
-**Build the apps for free with GitHub Actions** (nothing is built on your server):
-1. Add two repository secrets: `ZOHRA_URL` and `ZOHRA_RELEASE_KEY`. Admin → Ops → **Apps & downloads** shows both values, or run `aw-wallet release-key` on the server.
-2. Open **Actions → Build apps → Run workflow** and enter a version such as `1.0.0`.
-3. About 15 minutes later:
-   - The APK, Windows and macOS builds are on your server under `/dl/`.
-   - The download page shows them, and admins get a message.
-   - Installed apps offer the update.
+**The apps are built and tested by GitHub Actions** (free, no secrets on GitHub):
+1. Raise the number in `apps/VERSION` and push.
+2. *Build apps* builds the APK, the Windows installer and the two macOS images, then installs and opens each one on a real system: Android 10 and 14, Windows, macOS on Apple Silicon and on Intel. If one fails, nothing is released.
+3. `aw-wallet update` (or `deploy/fetch-apps.sh`) downloads the release on the server, checks the checksums, signs the APK and publishes everything on `/get/`. Installed apps offer the update.
 
-The Android signing key is created on the first build and kept encrypted on your server, so every update installs over the previous version.
+The Android signing key is created on the server at the first release, kept encrypted there and never leaves it, so every update installs over the previous version.
 
 ## Project layout
 
@@ -173,7 +170,7 @@ frontend/admin/        admin panel (second page of the same build)
 frontend/get/          download page (/get/)
 apps/android/          Android app (WebView shell, Java)
 apps/desktop/          Windows / macOS app (Electron)
-.github/workflows/     apps.yml: builds and publishes the apps
+.github/workflows/     apps.yml: builds, tests and releases the apps
 brand/                 logo files
 ```
 

@@ -16,6 +16,7 @@ The user is credited from what arrived on-chain, never from an estimate. Our mar
 hot wallet as real coins.
 """
 import logging
+import re
 import time
 from decimal import Decimal
 
@@ -59,7 +60,7 @@ def tokens() -> dict:
         found: dict = {}
         for r in HTTP["call"]("GET", "/v0/tokens"):
             nid = back.get(r.get("blockchain"))
-            if nid:
+            if nid and "DEPRECATED" not in str(r.get("symbol")).upper():
                 found.setdefault((nid, (r.get("contractAddress") or "").lower()), []).append({"id": r["assetId"], "decimals": int(r["decimals"])})
         _TOKENS.update(at=time.time(), map={k: v[0] for k, v in found.items() if len(v) == 1})
     return _TOKENS["map"]
@@ -83,16 +84,20 @@ def supported(frm: str, to: str) -> bool:
         return False
 
 
-def _origin(asset: str, amount: Decimal) -> dict:
-    """Where the coins really are. Without them there is nothing to exchange, however big the number in the app is."""
-    best, most = None, ZERO
-    for p in places(asset):
-        have = treasury.held_on(p["network"], asset)
-        if have >= amount * Decimal("0.999") and have > most:
-            best, most = p, have
-    if not best:
+def _origins(asset: str, amount: Decimal) -> list[dict]:
+    """Where the coins really are, the fullest wallet first. Without them there is nothing to exchange, however big the
+    number in the app is."""
+    held = [(treasury.held_on(p["network"], asset), p) for p in places(asset)]
+    found = [p for have, p in sorted(held, key=lambda x: -x[0]) if have >= amount * Decimal("0.999")]
+    if not found:
         raise AppError("liquidity_limited", asset=asset)
-    return best
+    return found
+
+
+def _least(e) -> str | None:
+    """The exchange sometimes sets a temporary minimum for one network (seen live: $100 for coins leaving Tron)."""
+    m = re.search(r"minimum swap amount is \$?([0-9.]+)", str(e))
+    return m[1].rstrip(".") if m else None
 
 
 def _target(asset: str) -> dict:
@@ -135,12 +140,20 @@ def _quote(o: dict, d: dict, send: Decimal, dry: bool) -> dict:
 def price(frm: str, to: str, amount: Decimal, spread: Decimal = ZERO, check_held: bool = True) -> dict:
     """Live price for `amount`, nothing is sent. `cost_usd` = what the exchange and the networks take."""
     try:
-        o = _origin(frm, amount) if check_held else places(frm)[0]
-        d = _target(to)
-        send = amount - _gas(o)
-        if send <= 0:
-            raise AppError("amount_too_small")
-        q = _quote(o, d, send, dry=True)
+        d, q, least = _target(to), None, None
+        for o in _origins(frm, amount) if check_held else places(frm):
+            send = amount - _gas(o)
+            if send <= 0:
+                continue
+            try:
+                q = _quote(o, d, send, dry=True)
+                break
+            except ChainError as e:
+                least = _least(e)
+                if not least:
+                    raise
+        if not q:
+            raise AppError("swap_minimum", min=least, asset=frm) if least else AppError("amount_too_small")
     except (ChainError, httpx.HTTPError, KeyError, ValueError, TypeError, IndexError) as e:
         if "too low" in str(e).lower() or "too small" in str(e).lower():
             raise AppError("amount_too_small")

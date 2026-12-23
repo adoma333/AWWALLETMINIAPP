@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "Berlanjut otomatis, tidak perlu melakukan apa pun",
   "service_fee": "Biaya layanan",
   "hold_title": "Jeda keamanan",
-  "hold_sub": "Terkirim otomatis saat waktu habis. Bukan kamu? Batalkan sekarang."
+  "hold_sub": "Terkirim otomatis saat waktu habis. Bukan kamu? Batalkan sekarang.",
+  "err_swap_minimum": "Untuk {asset} saat ini minimal ${min}. Coba jumlah yang lebih besar."
 }

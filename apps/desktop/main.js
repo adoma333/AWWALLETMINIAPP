@@ -42,9 +42,14 @@ function createWindow() {
 
   // stay on our origin; everything else goes to the system browser
   win.webContents.setWindowOpenHandler(({ url }) => { safeOpen(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => {
-    if (new URL(url).origin !== ORIGIN || new URL(url).pathname.startsWith('/dl/')) { e.preventDefault(); safeOpen(url); }
-  });
+  const stay = (e, url) => {
+    let u = null;
+    try { u = new URL(url); } catch { /* not a link */ }
+    if (!u || u.origin !== ORIGIN || u.pathname.startsWith('/dl/')) { e.preventDefault(); safeOpen(url); }
+  };
+  win.webContents.on('will-navigate', stay);
+  win.webContents.on('will-redirect', stay);
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   win.webContents.on('did-fail-load', (_e, code, _d, url, isMain) => {
     if (isMain && code !== -3) win.loadFile(path.join(__dirname, 'offline.html'));
   });
@@ -74,6 +79,9 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => {
     const ok = new URL(details.requestingUrl || wc.getURL()).origin === ORIGIN && ['media', 'clipboard-sanitized-write', 'notifications'].includes(perm);
     cb(ok);
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => {
+    try { return new URL(origin).origin === ORIGIN && ['media', 'clipboard-sanitized-write', 'notifications'].includes(perm); } catch { return false; }
   });
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]));

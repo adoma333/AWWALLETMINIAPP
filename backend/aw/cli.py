@@ -4,7 +4,7 @@
   import-wallet            import an existing 24-word seed (read from stdin)
   hot-wallets              show the hot-wallet (treasury) address of every network family
   balances [--all]         what our addresses really hold on every blockchain (read-only)
-  release-key              the two GitHub secrets for building the apps (ZOHRA_URL, ZOHRA_RELEASE_KEY)
+  publish-apps DIR VERSION sign and publish the app builds in a folder (used by deploy/fetch-apps.sh)
   add-admin <id> <role>    grant panel access (admin | finance | support | viewer)
   ledger-audit             verify every balance against the journal
   backup <file>            consistent online copy of the database
@@ -46,10 +46,11 @@ def main(argv: list[str]) -> int:
         keys.save_mnemonic(m)
         print("Imported.")
         return 0
-    if cmd == "release-key":
+    if cmd == "publish-apps":
         from . import releases
 
-        print(f"ZOHRA_URL={config.WEBAPP_URL}\nZOHRA_RELEASE_KEY={releases.release_key()}")
+        m = releases.take(args[0], args[1], " ".join(args[2:]))
+        print("published", m["version"], ", ".join(m["files"]))
         return 0
     if cmd == "hot-wallets":
         for fam, addr in treasury.hot_addresses().items():

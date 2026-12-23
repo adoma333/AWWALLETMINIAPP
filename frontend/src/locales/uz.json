@@ -1119,5 +1119,6 @@
   "step_waiting_coins_sub": "O‘zi davom etadi, hech narsa qilish shart emas",
   "service_fee": "Xizmat haqi",
   "hold_title": "Himoya kutishi",
-  "hold_sub": "Vaqt tugagach o‘zi jo‘naydi. Bu siz emasmisiz? Hozir bekor qiling."
+  "hold_sub": "Vaqt tugagach o‘zi jo‘naydi. Bu siz emasmisiz? Hozir bekor qiling.",
+  "err_swap_minimum": "{asset} uchun hozir kamida ${min} kerak. Kattaroq summani sinab koʻring."
 }
