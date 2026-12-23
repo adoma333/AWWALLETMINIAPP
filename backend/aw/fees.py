@@ -3,7 +3,8 @@
 Resolution for a fee kind (swap | withdraw | transfer | gift | p2p_maker | p2p_taker):
   1. base rule: the most specific active fee_rule wins
        user  >  role  >  pair  >  asset_network  >  network  >  asset  >  global
-     (withdraw also starts from the per asset/network fee table — the network cost the user pays)
+     (withdraw is different: live network cost + the platform's share, see `_withdraw_share`; discounts, promos and
+      vouchers only reduce the platform's share, never the network cost)
   2. VIP discount: 30-day volume puts the user on a tier (Standard → Diamond) with a % discount
   3. promotions: time-boxed campaigns (e.g. "zero fees on USDT this weekend") — discount up to 100 %
   4. vouchers: the user's best personal reward (fee-free / % off) is applied automatically and consumed
@@ -14,7 +15,7 @@ asset units. Every fee earned is written to `revenue` (and drives referral commi
 import time
 from decimal import Decimal
 
-from . import db, prices
+from . import config, db, netcost, prices, settings
 from .money import ZERO, D, q_up, s
 
 PRECEDENCE = ["user", "role", "pair", "asset_network", "network", "asset", "global"]
@@ -114,29 +115,42 @@ def consume_voucher(voucher_id: int | None):
         db.x("UPDATE vouchers SET uses_left=uses_left-1, used_at=? WHERE id=? AND uses_left>0", (db.now(), voucher_id))
 
 
+def _withdraw_share(user: dict, an: dict | None, rule: dict | None, usd: Decimal | None) -> tuple[Decimal, Decimal, Decimal]:
+    """(percent, smallest, largest) of the platform's share in USD. A personal or role rule wins, then the coin's own
+    percentage, then the size tiers: the bigger the withdrawal, the lower the percentage."""
+    cfg = settings.get("withdraw_fee")
+    lo, hi = D(cfg.get("min_usd", "0.3")), D(cfg.get("max_usd", "25"))
+    if cfg.get("owner_free") and user.get("id") in config.OWNER_IDS:
+        return ZERO, ZERO, hi
+    if rule and rule["scope"] != "global":
+        return D(rule["pct"]), D(rule["min_fee"]) + D(rule["fixed"]), D(rule["max_fee"]) or hi
+    if an and D(an["withdraw_fee_pct"]) > 0:
+        return D(an["withdraw_fee_pct"]), lo, hi
+    pct = D(cfg.get("pct", "0.5"))
+    for start, p in cfg.get("tiers") or []:
+        if usd is not None and usd >= D(start):
+            pct = D(p)
+    return pct, lo, hi
+
+
 def quote(kind: str, user: dict, asset: str, amount=None, network: str | None = None, pair: str | None = None,
-          use_voucher: bool = True) -> dict:
+          use_voucher: bool = True, to: str | None = None) -> dict:
     """Effective fee for one operation. Returns pct (after discounts), fee (asset units, when amount given) and why."""
     amount = D(amount) if amount is not None else None
     base_pct, base_fixed_asset, min_fee, max_fee, rule = ZERO, ZERO, ZERO, ZERO, None
     price = prices.usd(asset) if asset else ZERO
 
-    network_cost = False
+    network_fee = ZERO
     if kind == "withdraw":
         an = db.one("SELECT * FROM asset_networks WHERE asset=? AND network=?", (asset, network))
-        if an:
-            base_fixed_asset = D(an["withdraw_fee"])
-            base_pct = D(an["withdraw_fee_pct"])
-            network_cost = network == "ltc" and an.get("fee_mode") == "dynamic"
-            if an.get("fee_mode") == "dynamic":
-                est = D(db.val("SELECT value FROM scan_state WHERE key=?", (f"gasusd:{network}:{asset}",), "0"))
-                if est > 0 and price > 0:
-                    base_fixed_asset = max(base_fixed_asset, q_up(est * Decimal("1.2") / price, 8))
+        if an and an.get("fee_mode") == "dynamic":
+            network_fee = netcost.units(network, asset, to) * (1 + D(settings.get("withdraw_fee").get("cost_margin_pct", "10")) / 100)
+        elif an:  # an admin fixed the network fee of this coin by hand
+            network_fee = D(an["withdraw_fee"])
         rule = rule_for("withdraw", user, asset, network, pair)
-        if rule and rule["scope"] in ("user", "role"):  # personal/role overrides replace the table
-            base_pct = D(rule["pct"])
-            if D(rule["fixed"]) > 0 and price > 0:
-                base_fixed_asset = D(rule["fixed"]) / price
+        base_pct, lo, hi = _withdraw_share(user, an, rule, amount * price if amount is not None and price > 0 else None)
+        if price > 0:
+            min_fee, max_fee = lo / price, hi / price
     else:
         rule = rule_for(kind, user, asset, network, pair)
         if rule:
@@ -156,8 +170,6 @@ def quote(kind: str, user: dict, asset: str, amount=None, network: str | None = 
     # discounts stack multiplicatively; a 100 % promo or voucher makes it free
     mult = (1 - discount / 100) * (1 - promo_d / 100) * (1 - voucher_d / 100)
     mult = max(ZERO, mult)
-    if network_cost:  # the miners' fee itself (well under a cent), paid out of the same coins: nothing to discount, no voucher burnt
-        mult, voucher, promo = Decimal(1), None, None
     pct = base_pct * mult
     fee = None
     if amount is not None:
@@ -166,16 +178,17 @@ def quote(kind: str, user: dict, asset: str, amount=None, network: str | None = 
             raw = max(raw, min_fee)
         if max_fee > 0:
             raw = min(raw, max_fee)
-        fee = raw * mult
+        fee = raw * mult + network_fee
     # don't burn a voucher when it doesn't change anything
-    if voucher and (base_pct == 0 and base_fixed_asset == 0):
+    if voucher and base_pct == 0 and base_fixed_asset == 0 and min_fee == 0:
         voucher = None
     return {
-        "kind": kind, "pct": pct, "base_pct": base_pct, "fixed": base_fixed_asset * mult, "fee": fee,
+        "kind": kind, "pct": pct, "base_pct": base_pct, "fixed": base_fixed_asset * mult + network_fee, "fee": fee,
+        "network_fee": network_fee, "min_share": min_fee * mult,
         "vip": {"level": tier["level"], "name": tier["name"], "discount_pct": s(discount)},
         "promo": {"id": promo["id"], "name": promo["name"], "discount_pct": s(promo_d)} if promo else None,
         "voucher": {"id": voucher["id"], "discount_pct": s(voucher_d), "kind": voucher["kind"]} if voucher else None,
-        "free": mult == 0 or (base_pct == 0 and base_fixed_asset == 0),
+        "free": mult == 0 or (base_pct == 0 and base_fixed_asset == 0 and min_fee == 0),
         "rule_id": rule["id"] if rule else None,
     }
 
@@ -197,6 +210,6 @@ def schedule_for_user(user: dict) -> dict:
     for an in db.q("SELECT an.* FROM asset_networks an JOIN networks n ON n.id=an.network JOIN assets a ON a.id=an.asset "
                    "WHERE an.enabled=1 AND n.enabled=1 AND a.enabled=1 ORDER BY a.sort, n.sort"):
         q = quote("withdraw", user, an["asset"], amount=D(an["min_withdraw"]) or Decimal(1), network=an["network"], use_voucher=False)
-        out["withdraw"].append({"asset": an["asset"], "network": an["network"], "fee": s(q["fixed"]), "pct": s(q["pct"]),
+        out["withdraw"].append({"asset": an["asset"], "network": an["network"], "fee": s(q_up(q["fixed"], 8)), "pct": s(q["pct"]), "min_share": s(q_up(q["min_share"], 8)),
                                 "min": an["min_withdraw"], "min_deposit": an["min_deposit"]})
     return out

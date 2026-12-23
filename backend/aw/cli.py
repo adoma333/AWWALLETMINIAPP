@@ -98,12 +98,13 @@ def main(argv: list[str]) -> int:
         from .money import AppError, D, s
 
         amount = D(args[0] if args else "20")
+        frm, to = (args[1].upper(), args[2].upper()) if len(args) > 2 else ("TON", "LTC")
         try:
-            p = realswap.price(amount)
+            p = realswap.price(frm, to, amount, check_held=False)
         except AppError as e:
             print("not available:", e.code, "(see the log line above)")
             return 1
-        print(f"{s(amount)} Gram → {s(p['out'])} LTC on-chain (cost ≈ ${p['cost_usd']:.2f}, ~{p['minutes']} min)")
+        print(f"{s(amount)} {frm} ({p['from_network']}) → {s(p['out'])} {to} ({p['to_network']}) on-chain (cost ≈ ${p['cost_usd']:.2f}, ~{p['minutes']} min)")
         return 0
     if cmd == "swap-refund":
         from . import realswap

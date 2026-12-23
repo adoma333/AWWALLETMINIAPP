@@ -8,7 +8,7 @@ import hashlib
 from decimal import Decimal
 
 from .. import addresses, catalog, config, db, keys
-from .base import ChainError, event, http_get, http_post, log, state_get, state_set
+from .base import ChainError, NotSent, ambiguous, due, event, http_get, http_post, log, state_get, state_set
 
 # smallest change output worth creating (Litecoin nodes refuse outputs far bigger than Bitcoin's 546)
 DUST = {"btc": 546, "ltc": 5460}
@@ -109,9 +109,7 @@ def typical_fee(kind: str) -> int:
 # ───────────────────────── deposits ─────────────────────────
 def scan(net: dict) -> list[dict]:
     nid, kind = net["id"], net["kind"]
-    full = db.now() - int(state_get(f"{kind}:full", 0)) > 6 * 3600
-    rows = db.q("SELECT address FROM deposit_addresses WHERE family=?" + ("" if full else " AND watch_until>?"),
-                (kind,) if full else (kind, db.now()))
+    rows = due(kind, 4)
     if not rows:
         return []
     h = tip(kind)
@@ -123,8 +121,6 @@ def scan(net: dict) -> list[dict]:
             log.warning("%s scan %s: %s", kind, r["address"], e)
             continue
         out += parse_txs(nid, r["address"], txs, h)
-    if full:
-        state_set(f"{kind}:full", db.now())
     return out
 
 
@@ -181,7 +177,7 @@ def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = Non
             # nearly everything is paid out: whatever is left (at least 1 unit/vB, the relay minimum) is the network fee
             fee = total - amount_units
         if total < amount_units + fee:
-            raise ChainError(f"{kind} hot wallet: insufficient UTXOs")
+            raise NotSent(f"{kind} hot wallet: insufficient UTXOs")
         change = total - amount_units - fee
         outs = [(amount_units, to_script)]
         if change >= dust:
@@ -197,11 +193,13 @@ def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = Non
         res = http_post(API[kind] + "/tx", raw=raw, headers={"Content-Type": "text/plain"})
         if isinstance(res, str) and len(res.strip()) == 64:
             txid = res.strip()
-    except Exception:
-        with db.tx():
-            for u in chosen:
-                db.x("UPDATE btc_utxos SET status='unspent' WHERE txid=? AND vout=?", (u["txid"], u["vout"]))
-        raise
+    except Exception as e:
+        if not ambiguous(e):  # the node refused it: the coins are free again
+            with db.tx():
+                for u in chosen:
+                    db.x("UPDATE btc_utxos SET status='unspent' WHERE txid=? AND vout=?", (u["txid"], u["vout"]))
+            raise NotSent(str(e)) from e
+        log.warning("%s broadcast answer unclear, following %s: %s", kind, txid, e)
     with db.tx():
         for u in chosen:
             db.x("UPDATE btc_utxos SET status='spent', spent_by=? WHERE txid=? AND vout=?", (txid, u["txid"], u["vout"]))
@@ -220,6 +218,14 @@ def status(net: dict, txid: str) -> tuple[str, int, int]:
         return "pending", 0, 0
     conf = tip(net["kind"]) - int(st["block_height"]) + 1
     return ("confirmed" if conf >= int(net.get("confirmations") or 2) else "pending"), conf, 0
+
+
+def received(net: dict, an: dict, txid: str, address: str, **_) -> list[tuple[str, int]]:
+    """What one confirmed transaction paid to `address`: [(unique id, units)]."""
+    tx = api(net["kind"], f"/tx/{txid}")
+    if not (tx.get("status") or {}).get("confirmed"):
+        return []
+    return [(f"{txid}:{i}", int(o["value"])) for i, o in enumerate(tx.get("vout", [])) if o.get("scriptpubkey_address") == address]
 
 
 def balance(net: dict, address: str, an: dict | None) -> int:

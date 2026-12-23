@@ -89,7 +89,7 @@ def test_fee_engine_precedence_vip_promo_voucher():
     assert fees.quote("swap", users.get(11), "BTC", pair="BTC/ETH")["pct"] == Decimal("0.16")
     db.insert("promos", {"name": "free", "kinds": ["withdraw"], "assets": ["USDT"], "discount_pct": "100", "active": 1})
     q = fees.quote("withdraw", users.get(11), "USDT", "50", network="tron")
-    assert q["fee"] == 0 and q["free"]
+    assert q["fee"] == q["network_fee"] == Decimal("4.4") and q["free"]  # our share is free, the network still has to be paid
     db.x("UPDATE promos SET active=0")
     # vouchers
     from aw import rewards
@@ -97,12 +97,12 @@ def test_fee_engine_precedence_vip_promo_voucher():
     users.upsert_from_telegram({"id": 12, "first_name": "V"})
     u12 = users.get(12)
     q = fees.quote("withdraw", u12, "USDT", "50", network="bsc")
-    assert q["fee"] == 0 and q["voucher"]  # welcome voucher (fee-free withdraw)
+    assert q["fee"] == Decimal("0.055") and q["voucher"]  # welcome voucher (fee-free withdraw)
     fees.consume_voucher(q["voucher"]["id"])
     q = fees.quote("withdraw", u12, "USDT", "50", network="bsc")
-    assert q["fee"] == Decimal("0.3") and not q["voucher"]
+    assert q["fee"] == Decimal("0.355") and not q["voucher"]  # 0.5 % is less than the smallest share, 0.30
     rewards.grant(12, {"kind": "fee_discount", "value": "50", "kinds": ["withdraw"], "uses": 1, "days": 1}, "test", silent=True)
-    assert fees.quote("withdraw", u12, "USDT", "50", network="bsc")["fee"] == Decimal("0.15")
+    assert fees.quote("withdraw", u12, "USDT", "50", network="bsc")["fee"] == Decimal("0.205")
 
 
 def test_hd_derivation_is_stable_and_standard():

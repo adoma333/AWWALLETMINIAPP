@@ -6,10 +6,11 @@ are recorded as `unrecognized`). SPL sweeps use the hot wallet as fee payer — 
 """
 import base64
 import itertools
+import time
 from decimal import Decimal
 
 from .. import catalog, config, db, keys
-from .base import ChainError, event, http_post, log, state_get, state_set
+from .base import ChainError, NotSent, ambiguous, due, event, first_ok, http_post, log, state_get, state_set
 
 TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
@@ -20,11 +21,17 @@ _ids = itertools.count(1)
 
 def rpc(method: str, params: list):
     net = catalog.network("sol") or {}
-    url = (net.get("config") or {}).get("rpc") or config.RPC["sol"]
-    res = http_post(url, {"jsonrpc": "2.0", "id": next(_ids), "method": method, "params": params})
-    if isinstance(res, dict) and res.get("error"):
-        raise ChainError(f"sol {method}: {res['error']}")
-    return res.get("result") if isinstance(res, dict) else None
+    main = (net.get("config") or {}).get("rpc") or config.RPC["sol"]
+
+    def one(url):
+        res = http_post(url, {"jsonrpc": "2.0", "id": next(_ids), "method": method, "params": params})
+        if isinstance(res, dict) and res.get("error"):
+            raise ChainError(f"sol {method}: {res['error']}")
+        return res.get("result") if isinstance(res, dict) else None
+
+    if method in ("sendTransaction", "getTokenAccountBalance"):  # a refusal here is an answer, not an outage
+        return one(main)
+    return first_ok(list(dict.fromkeys([main, *config.RPC_FALLBACK["sol"]])), one)
 
 
 def ata(owner: str, mint: str) -> str:
@@ -70,14 +77,21 @@ def _scan_account(nid: str, owner: str, account: str) -> list[dict]:
     opts = {"limit": 40, "commitment": "finalized"}
     if until:
         opts["until"] = until
-    sigs = rpc("getSignaturesForAddress", [account, opts]) or []
+    sigs, before = [], None
+    for _ in range(20):  # newest first, page by page, until the last signature already read
+        page = rpc("getSignaturesForAddress", [account, dict(opts, **({"before": before} if before else {}))]) or []
+        sigs += page
+        if len(page) < opts["limit"]:
+            break
+        before = page[-1]["signature"]
     out = []
     for s in reversed(sigs):
         if s.get("err") is not None:
             continue
         tx = rpc("getTransaction", [s["signature"], {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "finalized"}])
-        if tx:
-            out += parse_tx(nid, s["signature"], tx, owner)
+        if not tx:  # finalized but this server has not got it yet: do not move past it
+            raise ChainError(f"transaction {s['signature'][:12]}… not available yet")
+        out += parse_tx(nid, s["signature"], tx, owner)
     if sigs:
         state_set(key, sigs[0]["signature"])
     return out
@@ -85,11 +99,8 @@ def _scan_account(nid: str, owner: str, account: str) -> list[dict]:
 
 def scan(net: dict) -> list[dict]:
     nid = net["id"]
-    full = db.now() - int(state_get("sol:full", 0)) > 6 * 3600
-    rows = db.q("SELECT address FROM deposit_addresses WHERE family='sol'" + ("" if full else " AND watch_until>?"),
-                () if full else (db.now(),))
     out, seen = [], set()
-    for r in rows:
+    for r in due("sol", 3):
         owner = r["address"]
         for acct in [owner] + [ata(owner, m) for m in _mints()]:
             try:
@@ -100,8 +111,8 @@ def scan(net: dict) -> list[dict]:
                         out.append(ev)
             except ChainError as e:
                 log.warning("sol scan %s: %s", acct, e)
-    if full:
-        state_set("sol:full", db.now())
+            if not config.TESTING:
+                time.sleep(0.25)
     return out
 
 
@@ -163,8 +174,14 @@ def build_and_send(ixs: list, signers: list, payer) -> str:
     msg = Message.new_with_blockhash(ixs, payer.pubkey(), blockhash)
     tx = Transaction(signers, msg, blockhash)
     raw = base64.b64encode(bytes(tx)).decode()
-    sig = rpc("sendTransaction", [raw, {"encoding": "base64", "preflightCommitment": "confirmed", "maxRetries": 5}])
-    return sig or str(tx.signatures[0])
+    known = str(tx.signatures[0])
+    try:
+        return rpc("sendTransaction", [raw, {"encoding": "base64", "preflightCommitment": "confirmed", "maxRetries": 5}]) or known
+    except ChainError as e:
+        if ambiguous(e) or "already been processed" in str(e).lower():
+            log.warning("sol broadcast answer unclear, following %s: %s", known, e)
+            return known
+        raise NotSent(str(e)) from e
 
 
 def build_transfer(priv: bytes, frm_owner: str, an: dict | None, to: str, units: int, memo: str | None = None, fee_payer_priv: bytes | None = None):
@@ -190,14 +207,26 @@ def build_transfer(priv: bytes, frm_owner: str, an: dict | None, to: str, units:
 def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = None, ref: str | None = None) -> str:
     frm, priv = keys.derive("sol", keys.TREASURY_INDEX)
     ixs, signers, payer = build_transfer(priv, frm, an if an.get("contract") else None, to, amount_units, memo)
-    return build_and_send(ixs, signers, payer)
+    try:
+        return build_and_send(ixs, signers, payer)
+    except NotSent:
+        raise
+    except ChainError as e:
+        raise NotSent(str(e)) from e
+
+
+def received(net: dict, an: dict, txid: str, address: str, **_) -> list[tuple[str, int]]:
+    """What one transaction really paid to `address`: [(unique id, units)]."""
+    tx = rpc("getTransaction", [txid, {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "finalized"}])
+    evs = parse_tx(net["id"], txid, tx, address) if tx else []
+    return [(f"{txid}:{e['idx']}", e["raw_amount"]) for e in evs if (e["contract"] or None) == (an.get("contract") or None)]
 
 
 def status(net: dict, txid: str) -> tuple[str, int, int]:
     res = rpc("getSignatureStatuses", [[txid], {"searchTransactionHistory": True}])
     st = ((res or {}).get("value") or [None])[0]
     if not st:
-        return "pending", 0, 0
+        return "dropped", 0, 0
     if st.get("err"):
         return "failed", 0, 5000
     if st.get("confirmationStatus") == "finalized":
@@ -262,7 +291,9 @@ def ops_tick(net: dict):
             st, _c, fee = status(net, op["txid"])
         except ChainError:
             continue
-        if st == "pending" and db.now() - op["updated_at"] > 300:
+        if st == "dropped" and db.now() - op["updated_at"] <= 300:
+            continue
+        if st in ("pending", "dropped") and db.now() - op["updated_at"] > 300:
             st = "failed"  # blockhash expired, never landed
         if st != "pending":
             db.update("treasury_ops", {"id": op["id"]}, {"status": "confirmed" if st == "confirmed" else "failed", "fee": str(fee),

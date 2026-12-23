@@ -1,6 +1,8 @@
 """Shared helpers for chain adapters: HTTP with retries, scan-state storage, the deposit event shape."""
 import logging
+import threading
 import time
+from contextlib import contextmanager
 
 import httpx
 
@@ -13,6 +15,22 @@ class ChainError(Exception):
     pass
 
 
+class NotSent(ChainError):
+    """Nothing left the wallet and nothing can still land later: trying again is safe."""
+
+
+class Maybe(ChainError):
+    """The connection broke while broadcasting: the transaction may or may not be on its way."""
+
+
+def ambiguous(e: Exception) -> bool:
+    """True when a broadcast failed without the node saying no (timeout, dropped connection, 5xx)."""
+    cause = e.__cause__
+    if isinstance(cause, httpx.HTTPStatusError):
+        return cause.response.status_code >= 500
+    return isinstance(cause, httpx.TransportError)
+
+
 def _retry(fn, tries: int = 3):
     last = None
     for i in range(tries):
@@ -23,8 +41,9 @@ def _retry(fn, tries: int = 3):
             status = getattr(getattr(e, "response", None), "status_code", 0)
             if status and status < 500 and status != 429:
                 break
-            time.sleep(0.6 * (2 ** i))
-    raise ChainError(str(last))
+            if i + 1 < tries:
+                time.sleep((1.3 if status == 429 else 0.6) * (2 ** i))
+    raise ChainError(str(last)) from last
 
 
 def http_get(url: str, params: dict | None = None, headers: dict | None = None, timeout: float = 20):
@@ -49,12 +68,70 @@ def http_post(url: str, body=None, headers: dict | None = None, timeout: float =
     return _retry(go)
 
 
+def first_ok(urls: list[str], call):
+    """Try each provider in turn; the one that answered last time goes first."""
+    last = None
+    for u in sorted(urls, key=lambda x: _BAD.get(x, 0) > time.time()):
+        try:
+            return call(u)
+        except ChainError as e:
+            last = e
+            _BAD[u] = time.time() + 60
+    raise last or ChainError("no provider configured")
+
+
+_BAD: dict[str, float] = {}
+_LOCAL = threading.local()
+
+
+@contextmanager
+def cursors():
+    """While a chain is scanned, its "read up to here" marks are only collected. The caller writes them once every
+    deposit found is safely stored, so a crash in between re-reads the same range instead of losing it."""
+    _LOCAL.pending = {}
+    try:
+        yield _LOCAL.pending
+    finally:
+        _LOCAL.pending = None
+
+
+def save_cursors(pending: dict):
+    with db.tx():
+        for k, v in pending.items():
+            _write(k, v)
+
+
+def due(family: str, rotation: int = 5) -> list[dict]:
+    """Addresses to read this cycle: opened in the last two hours → always; the rest take turns, so nobody is forgotten
+    and free providers are not flooded."""
+    rows = db.q("SELECT user_id, address, memo, hd_index, watch_until FROM deposit_addresses WHERE family=? ORDER BY user_id", (family,))
+    fresh = db.now() + 7 * 86400 - 2 * 3600
+    hot = [r for r in rows if (r["watch_until"] or 0) > fresh]
+    rest = [r for r in rows if (r["watch_until"] or 0) <= fresh]
+    if rest:
+        cur = int(state_get(f"{family}:turn", 0)) % len(rest)
+        hot += (rest + rest)[cur:cur + min(rotation, len(rest))]
+        state_set(f"{family}:turn", (cur + rotation) % len(rest))
+    return hot
+
+
 def state_get(key: str, default=None):
+    pending = getattr(_LOCAL, "pending", None)
+    if pending and key in pending:
+        return pending[key]
     v = db.val("SELECT value FROM scan_state WHERE key=?", (key,))
     return default if v is None else v
 
 
 def state_set(key: str, value):
+    pending = getattr(_LOCAL, "pending", None)
+    if pending is not None:
+        pending[key] = str(value)
+    else:
+        _write(key, value)
+
+
+def _write(key: str, value):
     db.x("INSERT INTO scan_state(key, value, updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
          (key, str(value), db.now()))
 

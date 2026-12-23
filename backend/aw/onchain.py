@@ -22,8 +22,6 @@ def _units(net: dict, addr: str, an: dict) -> int:
             if "could not find account" in str(e).lower():
                 return 0
             raise
-    if net["kind"] == "ton":
-        ton._pace()
     return adapter(net["id"]).balance(net, addr, an)
 
 

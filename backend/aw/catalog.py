@@ -1,6 +1,6 @@
 """Seed catalog: networks, their assets and token contracts. Everything is editable later in the admin panel.
 
-Withdrawals default to `manual` (admin pays out) until the owner funds the hot wallet and switches a network to `auto`.
+Withdrawals leave by themselves; minimums and fees follow the live network cost (treasury.refresh_gas).
 """
 from . import db
 
@@ -161,11 +161,6 @@ ASSET_NETWORKS = [
     ("USDC", "cronos", "0xc21223249CA28397B4B6541dfFaEcC539BfF0c59", 6, "1", "5", "0.3"),
 ]
 
-# coins whose withdrawal fee follows the live network cost (no platform margin); the table fee is only the floor
-NETWORK_COST_FEE = {"LTC"}
-# paid by the hot wallet itself: Litecoin is only sold when it is really there (swap.backed_only). The first withdrawal
-# of a user and large amounts still wait for an admin.
-AUTO_PAYOUT = {"ltc"}
 NEW_ASSETS = {"LTC"}  # seeded with the "new" badge (admins can clear it)
 
 P2P_METHODS = [
@@ -223,7 +218,7 @@ def seed(force: bool = False):
             db.insert("networks", {
                 "id": nid, "name": name, "short": short, "kind": kind, "chain_id": chain_id, "native_asset": native,
                 "confirmations": conf, "explorer_tx": etx, "explorer_addr": eaddr, "eta": eta, "color": color,
-                "memo_mode": memo, "sort": i + 1, "withdraw_mode": "auto" if nid in AUTO_PAYOUT else "manual", "enabled": 0 if nid in OFF_BY_DEFAULT else 1,
+                "memo_mode": memo, "sort": i + 1, "withdraw_mode": "auto", "enabled": 0 if nid in OFF_BY_DEFAULT else 1,
             }, or_ignore=True)
         for aid, name, prec, disp, stable, psym, cg, color, sort in ASSETS:
             db.insert("assets", {
@@ -236,7 +231,7 @@ def seed(force: bool = False):
             db.insert("asset_networks", {
                 "asset": aid, "network": nid, "contract": contract, "decimals": dec,
                 "min_deposit": mind, "min_withdraw": minw, "withdraw_fee": fee, "sort": i,
-                "fee_mode": "dynamic" if aid in NETWORK_COST_FEE else "fixed",
+                "fee_mode": "dynamic",
             }, or_ignore=True)
         for i, (mid, name, typ, color, fields, curr) in enumerate(P2P_METHODS):
             db.insert("p2p_methods", {"id": mid, "name": name, "type": typ, "color": color, "fields": fields,

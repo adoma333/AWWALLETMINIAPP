@@ -39,20 +39,21 @@ def verify_pin(user: dict, pin: str):
         raise AppError("pin_locked", 423, until=user["pin_locked_until"])
     if not user.get("pin_hash"):
         raise AppError("pin_not_set", 428)
-    if check_pin(str(pin or ""), user["pin_hash"]):
-        if user.get("pin_fails"):
-            db.update("users", {"id": user["id"]}, {"pin_fails": 0})
-        return True
-    fails = (user.get("pin_fails") or 0) + 1
-    data = {"pin_fails": fails}
     max_f = int(sec.get("pin_max_fails", 5))
-    if fails >= max_f:
-        data["pin_locked_until"] = now + int(sec.get("pin_lock_minutes", 30)) * 60
-        data["pin_fails"] = 0
-    db.update("users", {"id": user["id"]}, data)
-    if fails >= max_f:
-        raise AppError("pin_locked", 423, until=data["pin_locked_until"])
-    raise AppError("pin_wrong", 403, left=max_f - fails)
+    # the try is counted before the PIN is looked at, in one step: a hundred guesses sent together are a hundred tries
+    with db.tx():
+        db.x("UPDATE users SET pin_fails=COALESCE(pin_fails,0)+1 WHERE id=? AND COALESCE(pin_locked_until,0)<=?", (user["id"], now))
+        r = db.one("SELECT pin_fails, pin_locked_until, pin_hash FROM users WHERE id=?", (user["id"],))
+    if (r["pin_locked_until"] or 0) > now:
+        raise AppError("pin_locked", 423, until=r["pin_locked_until"])
+    if r["pin_fails"] <= max_f and check_pin(str(pin or ""), r["pin_hash"]):
+        db.x("UPDATE users SET pin_fails=0 WHERE id=?", (user["id"],))
+        return True
+    if r["pin_fails"] >= max_f:
+        until = now + int(sec.get("pin_lock_minutes", 30)) * 60
+        db.x("UPDATE users SET pin_fails=0, pin_locked_until=? WHERE id=?", (until, user["id"]))
+        raise AppError("pin_locked", 423, until=until)
+    raise AppError("pin_wrong", 403, left=max_f - r["pin_fails"])
 
 
 def enable_biometric(user: dict, token: str):
@@ -100,7 +101,8 @@ def limits_for(user: dict) -> dict:
 
 def _kyc_can_raise(user: dict) -> bool:
     """True when identity verification would give this user a higher limit (the app then offers it)."""
-    return (user.get("kyc_level") or 0) < 2 and bool(settings.get("kyc").get("enabled", True))
+    return (user.get("kyc_level") or 0) < 2 and bool(settings.get("kyc").get("enabled", True)) \
+        and settings.get("general").get("features", {}).get("kyc") is not False
 
 
 def check_limit(user: dict, kind: str, usd: Decimal):

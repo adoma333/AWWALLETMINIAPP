@@ -9,7 +9,7 @@ from . import (admin_auth, catalog, config, db, deposits, files, fees, guard, ke
                tg, treasury, users, withdrawals)
 from .money import AppError, D, s
 from .security import seal, unseal
-from .notify import notify
+from .notify import admin_alert, notify
 
 router = APIRouter(prefix="/api/admin")
 
@@ -173,10 +173,19 @@ def user_action(uid: int, action: str, request: Request, body: dict = Body(defau
         reason = (body.get("reason") or "").strip()
         if not catalog.asset(asset) or amt == 0 or not reason:
             raise AppError("bad_request")
+        # a balance without coins behind it: only the owner may write one, it never leaves the platform before the coins
+        # are there (payouts and swaps check the reserve), and the owner is always told
+        unbacked = amt > 0 and not treasury.covered(asset, amt)
+        if unbacked and a["role"] != "owner":
+            raise AppError("reserve_missing", 409, asset=asset)
         with db.tx():
             ref = ledger.add_tx(uid, "adjust", asset, abs(amt), meta={"reason": reason, "admin": a["id"], "sign": "+" if amt > 0 else "-"},
                                 usd_value=prices.to_usd(asset, abs(amt)))
             (ledger.credit if amt > 0 else ledger.debit)(uid, asset, abs(amt), "admin_adjust", ref, reason[:200])
+        admin_alert(f"Balance adjusted by hand: {s(amt)} {asset} for user {uid} by {a['id']} ({reason[:100]})"
+                      + (" — NOT covered by the coins we hold" if unbacked else ""), "error" if unbacked else "warn", "ledger")
+        admin_auth.audit(a, "user.adjust", str(uid), body, _ip(request))
+        return {"ok": True, "unbacked": unbacked}
     elif action == "voucher":
         from . import rewards
 
@@ -790,6 +799,7 @@ def get_treasury(authorization: str = Header(default="")):
     out["networks"] = [{"id": n["id"], "withdraw_mode": n["withdraw_mode"], "config": {k: v for k, v in db.jl(n["config"]).items() if k != "rpc"},
                         "rpc": db.jl(n["config"]).get("rpc") or config.RPC.get(n["id"], "")}
                        for n in db.q("SELECT * FROM networks ORDER BY sort")]
+    out["missing"] = treasury.missing()
     out["holdings"] = {r["key"][9:]: r["value"] for r in db.q("SELECT key, value FROM scan_state WHERE key LIKE 'holdings:%:%'")}
     return out
 

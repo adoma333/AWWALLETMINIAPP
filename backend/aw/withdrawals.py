@@ -1,18 +1,21 @@
-"""Withdrawals: validation → risk engine → (auto | review) → broadcast → confirmation → done / refund.
+"""Withdrawals: validation → risk engine (time lock) → broadcast → confirmation → done / refund. No step needs a person.
 
 Safety rules
   • Funds are locked when the request is made and only leave the ledger once the chain confirms.
-  • Any ambiguous send error goes to manual review — never an automatic retry (prevents double payouts).
+  • A withdrawal that looks risky waits (time lock). The owner of the account is told at once and can cancel; then it leaves.
+  • A coin of which we hold less than users own is not paid out until the missing coins are there; it then continues.
+  • A send that certainly did not happen is tried again. When that is not certain it is never repeated: the blockchain is
+    asked again and again until it gives the answer (prevents double payouts).
   • Sending to another AW user's deposit address becomes an instant, free internal transfer (no chain fee).
-  • Network `withdraw_mode=manual` → admin pays out and records the txid ("mark as paid").
 """
 import logging
 from decimal import Decimal
 
-from . import addresses, catalog, db, events, fees, guard, keys, ledger, prices, settings, users
+from . import addresses, catalog, db, events, fees, guard, keys, ledger, prices, settings, treasury, users
 from .chains import adapter
 from .money import ZERO, AppError, D, amount_in, q_up, ref_id, s, to_units
 from .chains import ton as ton_chain
+from .chains.base import NotSent
 from .notify import admin_alert, notify
 
 log = logging.getLogger("aw.withdrawals")
@@ -70,46 +73,45 @@ def preview(user: dict, asset: str, network: str, address: str, amount, memo: st
         raise AppError("amount_below_min", min=an["min_withdraw"])
     if D(an["max_withdraw"]) > 0 and amt > D(an["max_withdraw"]):
         raise AppError("amount_too_large", max=an["max_withdraw"])
-    fq = fees.quote("withdraw", user, asset, amt, network=network)
+    fq = fees.quote("withdraw", user, asset, amt, network=network, to=addr)
     fee = q_up(fq["fee"] or ZERO, prec)
     receive = amt - fee
     if receive <= 0:
         raise AppError("amount_below_fee", fee=s(fee))
     return {"internal": False, "asset": asset, "network": network, "address": addr, "memo": memo or None, "amount": s(amt),
             "fee": s(fee), "receive": s(receive), "usd": s(prices.to_usd(asset, amt).quantize(Decimal("0.01"))),
-            "eta": net.get("eta"), "free": fq["free"], "voucher": fq["voucher"], "vip": fq["vip"], "list_fee": an.get("withdraw_fee") or "0",
+            "eta": net.get("eta"), "network_fee": s(min(fee, q_up(fq["network_fee"], prec))), "service_fee": s(max(ZERO, fee - q_up(fq["network_fee"], prec))),
+            "service_pct": s(fq["pct"]), "free": fq["free"], "voucher": fq["voucher"], "vip": fq["vip"], "list_fee": an.get("withdraw_fee") or "0",
             "first_time": not db.one("SELECT 1 FROM withdrawals WHERE user_id=? AND address=? AND status='completed' LIMIT 1", (user["id"], addr)),
             "network_name": net["name"], "screened": True,
             "_amt": amt, "_fee": fee, "_fq": fq, "_addr": addr}
 
 
-def _risk(user: dict, p: dict, net: dict) -> list[str]:
-    cfg = settings.get("limits")
+def _risk(user: dict, p: dict) -> tuple[list[str], int]:
+    """Why this withdrawal has to wait, and for how many minutes. Nobody has to approve anything afterwards."""
+    h = settings.get("limits").get("holds") or {}
     usd = prices.to_usd(p["asset"], p["_amt"])
-    reasons = []
-    if net["withdraw_mode"] != "auto":
-        reasons.append("manual_network")
-    if usd > D(cfg.get("auto_approve_usd", 300)):
-        reasons.append("amount_over_auto_limit")
-    if cfg.get("first_withdraw_review") and not db.one("SELECT 1 FROM withdrawals WHERE user_id=? AND status='completed' LIMIT 1", (user["id"],)):
-        reasons.append("first_withdrawal")
-    used_before = db.one("SELECT 1 FROM withdrawals WHERE user_id=? AND address=? AND status='completed' LIMIT 1", (user["id"], p["_addr"]))
-    if not used_before and usd > D(cfg.get("new_address_review_usd", 1000)):
-        reasons.append("new_address_large")
+    found: list[tuple[str, int]] = []
+
+    def hold(name, minutes):
+        if int(minutes or 0) > 0:
+            found.append((name, int(minutes)))
+
+    for start, minutes in h.get("large_usd") or []:
+        if usd >= D(start):
+            hold("large_amount", minutes)
+    if usd > D(h.get("first_withdrawal_usd", 100)) and not db.one("SELECT 1 FROM withdrawals WHERE user_id=? AND status='completed' LIMIT 1", (user["id"],)):
+        hold("first_withdrawal", h.get("first_withdrawal_min", 10))
+    known = db.one("SELECT 1 FROM withdrawals WHERE user_id=? AND address=? AND status='completed' LIMIT 1", (user["id"], p["_addr"]))
+    if not known and usd > D(h.get("new_address_usd", 1000)):
+        hold("new_address", h.get("new_address_min", 60))
     if (user.get("risk_score") or 0) >= 50:
-        reasons.append("user_risk")
-    today = db.now() - 86400
-    auto_today = sum((D(r["usd_value"]) for r in db.q("SELECT t.usd_value FROM withdrawals w JOIN txs t ON t.id=w.id "
-                                                         "WHERE w.created_at>=? AND w.reviewer IS NULL AND w.status IN ('approved','processing','broadcast','completed')",
-                                                         (today,))), ZERO)
-    if auto_today + usd > D(cfg.get("daily_auto_cap_usd", 20000)):
-        reasons.append("platform_daily_cap")
-    # funds that arrived very recently from P2P/gifts and leave immediately are a classic fraud pattern
-    recent_in = db.one("SELECT 1 FROM txs WHERE user_id=? AND type IN ('p2p_buy','gift_in','receive') AND created_at>? LIMIT 1",
-                       (user["id"], db.now() - 3600))
-    if recent_in and usd > 200:
-        reasons.append("fast_in_out")
-    return reasons
+        hold("user_risk", h.get("risk_min", 720))
+    # funds that arrived very recently from another user and leave immediately are a classic fraud pattern
+    recent = db.one("SELECT 1 FROM txs WHERE user_id=? AND type IN ('p2p_buy','gift_in','receive') AND created_at>? LIMIT 1", (user["id"], db.now() - 3600))
+    if recent and usd > D(h.get("fast_in_out_usd", 200)):
+        hold("fast_in_out", h.get("fast_in_out_min", 60))
+    return list(dict.fromkeys(n for n, _ in found)), max((m for _, m in found), default=0)
 
 
 def request(user: dict, asset: str, network: str, address: str, amount, memo: str | None = None, pin: str | None = None,
@@ -137,8 +139,9 @@ def request(user: dict, asset: str, network: str, address: str, amount, memo: st
         return _internal(user, p, idem)
     guard.check_limit(user, "withdraw", usd)
     net = catalog.network(network)
-    reasons = _risk(user, p, net)
-    status = "review" if reasons else "approved"
+    reasons, minutes = _risk(user, p)
+    release = now + minutes * 60 if minutes else 0
+    net_fee = min(p["_fee"], D(p["network_fee"]))
     with db.tx():
         seen = guard.idem_seen(user["id"], idem)
         if seen:
@@ -147,16 +150,17 @@ def request(user: dict, asset: str, network: str, address: str, amount, memo: st
         ledger.lock(user["id"], asset, p["_amt"], "withdraw_lock", wid)
         db.insert("withdrawals", {"id": wid, "user_id": user["id"], "asset": asset, "network": network, "address": p["_addr"],
                                   "memo": p["memo"], "amount": s(p["_amt"] - p["_fee"]), "fee": s(p["_fee"]), "total": s(p["_amt"]),
-                                  "status": status, "risk": reasons, "created_at": now, "updated_at": now})
+                                  "network_fee": s(net_fee), "release_at": release,
+                                  "status": "approved", "risk": reasons, "created_at": now, "updated_at": now})
         ledger.add_tx(user["id"], "withdraw", asset, p["_amt"] - p["_fee"], id=wid, status="pending", fee=p["_fee"], fee_asset=asset,
-                      network=network, address=p["_addr"], memo=p["memo"], usd_value=usd, ref=wid)
+                      network=network, address=p["_addr"], memo=p["memo"], usd_value=usd, ref=wid, meta={"release_at": release} if release else None)
         if p["_fq"] and p["_fq"].get("voucher"):
             fees.consume_voucher(p["_fq"]["voucher"]["id"])
-        result = {"id": wid, "status": status, "amount": s(p["_amt"] - p["_fee"]), "fee": s(p["_fee"]), "asset": asset, "network": network}
+        result = {"id": wid, "status": "approved", "release_at": release, "amount": s(p["_amt"] - p["_fee"]), "fee": s(p["_fee"]), "asset": asset, "network": network}
         guard.idem_store(user["id"], idem, result)
-    if status == "review":
-        notify(user["id"], "withdraw_review", path=f"/tx/{wid}", amount=s(p["_amt"] - p["_fee"]), asset=asset)
-        admin_alert(f"Withdrawal {wid} needs review: {s(p['_amt'])} {asset} ({network}) user {user['id']} — {', '.join(reasons)}", "warn", "withdraw")
+    if release:
+        notify(user["id"], "withdraw_held", path=f"/tx/{wid}", amount=s(p["_amt"] - p["_fee"]), asset=asset, minutes=minutes)
+        admin_alert(f"Withdrawal {wid}: {s(p['_amt'])} {asset} ({network}) user {user['id']} waits {minutes} min by itself — {', '.join(reasons)}", "info", "withdraw")
     return result
 
 
@@ -237,7 +241,7 @@ def _complete(w: dict):
         return
     ledger.spend_locked(w["user_id"], w["asset"], D(w["total"]), "withdraw", w["id"])
     ledger.set_tx(w["id"], status="completed", txid=w.get("txid"))
-    fee = D(w["fee"])
+    fee = max(ZERO, D(w["fee"]) - D(w.get("network_fee") or "0"))  # what the network took is not our income
     if fee > 0:
         ledger.add_revenue("withdraw_fee", w["id"], w["user_id"], w["asset"], fee, prices.to_usd(w["asset"], fee))
     net = catalog.network(w["network"])
@@ -248,38 +252,67 @@ def _complete(w: dict):
 
 
 # ───────────── worker ─────────────
-def process_approved(limit: int = 10) -> int:
-    done = 0
-    for w in db.q("SELECT * FROM withdrawals WHERE status='approved' ORDER BY created_at LIMIT ?", (limit,)):
-        net = catalog.network(w["network"])
-        an = catalog.asset_network(w["asset"], w["network"])
-        if not net or not an:
+def _wait(w: dict, why: str, alert: str | None = None):
+    """Stays approved and is looked at again by itself."""
+    if w.get("error") != why:
+        db.update("withdrawals", {"id": w["id"]}, {"error": why, "updated_at": db.now()})
+        if alert:
+            admin_alert(alert, "error", "treasury")
+
+
+def _over_daily_cap(usd: Decimal) -> bool:
+    """Circuit breaker for the whole platform: above it, payouts continue as the 24 hours move on."""
+    out = sum((D(r["usd_value"]) for r in db.q("SELECT t.usd_value FROM withdrawals w JOIN txs t ON t.id=w.id WHERE w.sent_at>=?", (db.now() - 86400,))), ZERO)
+    return out + usd > D(settings.get("limits").get("daily_auto_cap_usd", 20000))
+
+
+def process_approved(limit: int = 20) -> int:
+    done, now = 0, db.now()
+    if not settings.get("general").get("features", {}).get("withdraw", True):
+        return 0  # the kill switch also stops what was already asked for
+    for w in db.q("SELECT * FROM withdrawals WHERE status='approved' AND release_at<=? ORDER BY created_at LIMIT ?", (now, limit * 5)):
+        if done >= limit:
+            break
+        net, an = catalog.network(w["network"]), catalog.asset_network(w["asset"], w["network"])
+        if not net or not an or net["withdraw_mode"] != "auto":
+            continue  # an admin paused payouts on this network
+        if w["attempts"] and now - (w["updated_at"] or 0) < min(30 * 2 ** w["attempts"], 900):
             continue
-        if net["withdraw_mode"] != "auto":
-            continue  # waits for the admin to pay manually and mark as paid
-        ad = adapter(w["network"])
-        units = to_units(D(w["amount"]), an["decimals"])
+        amount = D(w["amount"])
+        if not treasury.covered(w["asset"]):
+            missing = max(ZERO, -treasury.spare(w["asset"]))
+            _wait(w, "waiting_reserve", f"Withdrawal {w['id']} waits: users own {s(missing)} {w['asset']} more than the wallets hold. "
+                                        "It continues by itself when the coins are there.")
+            continue
+        if _over_daily_cap(prices.to_usd(w["asset"], amount)):
+            _wait(w, "waiting_daily_cap", f"Payouts reached the daily safety cap; {w['id']} continues by itself.")
+            continue
         try:
-            hot = ad.balance(net, keys.treasury(net["kind"]) if net["kind"] not in ("btc", "ltc") else "*", an)
+            if not treasury.ready_to_pay(net, an, amount):
+                _wait(w, "waiting_hot_wallet")
+                treasury.pull(w["network"])
+                continue
         except Exception as e:
             log.warning("hot balance check failed %s: %s", w["network"], e)
-            continue
-        if hot < units:
-            db.update("withdrawals", {"id": w["id"]}, {"error": "insufficient_hot_wallet", "updated_at": db.now()})
-            if not w.get("error"):
-                admin_alert(f"Hot wallet on {w['network']} lacks {w['amount']} {w['asset']} for {w['id']} — top it up.", "error", "treasury")
             continue
         n = db.x("UPDATE withdrawals SET status='processing', attempts=attempts+1, updated_at=? WHERE id=? AND status='approved'",
                  (db.now(), w["id"])).rowcount
         if n != 1:
             continue
         try:
-            txid = ad.send(net, an, w["address"], units, w.get("memo"), ref=w["id"])
+            txid = adapter(w["network"]).send(net, an, w["address"], to_units(amount, an["decimals"]), w.get("memo"), ref=w["id"])
+        except NotSent as e:  # certain that nothing left: back in line, a little later each time
+            log.warning("withdrawal %s not sent (try %s): %s", w["id"], w["attempts"] + 1, e)
+            db.update("withdrawals", {"id": w["id"]}, {"status": "approved", "error": f"retry: {str(e)[:250]}", "updated_at": db.now()})
+            if w["attempts"] + 1 == 8:
+                admin_alert(f"Withdrawal {w['id']} could not be sent 8 times (nothing left the wallet, it keeps trying): {str(e)[:200]}", "error", "withdraw")
+            continue
         except Exception as e:
             log.exception("withdraw send failed %s", w["id"])
-            db.update("withdrawals", {"id": w["id"]}, {"status": "stuck", "error": f"send_error: {str(e)[:250]}", "updated_at": db.now()})
-            admin_alert(f"Withdrawal {w['id']} send error — check the explorer before retrying: {e}", "error", "withdraw")
+            db.update("withdrawals", {"id": w["id"]}, {"status": "stuck", "error": f"send_error: {str(e)[:250]}", "sent_at": db.now(), "updated_at": db.now()})
+            admin_alert(f"Withdrawal {w['id']}: unclear whether it was sent, so it is not repeated. Look at the explorer: {e}", "error", "withdraw")
             continue
+        treasury.adjust(w["network"], w["asset"], -amount)
         db.update("withdrawals", {"id": w["id"]}, {"status": "broadcast", "txid": txid, "sent_at": db.now(), "updated_at": db.now(), "error": None})
         ledger.set_tx(w["id"], status="processing", txid=txid)
         notify(w["user_id"], "withdraw_sent", path=f"/tx/{w['id']}", amount=w["amount"], asset=w["asset"], network=net["name"], address=w["address"])
@@ -289,7 +322,7 @@ def process_approved(limit: int = 10) -> int:
 
 def track_broadcast() -> int:
     done = 0
-    for w in db.q("SELECT * FROM withdrawals WHERE status='broadcast'"):
+    for w in db.q("SELECT * FROM withdrawals WHERE status='broadcast' OR (status='stuck' AND txid IS NOT NULL)"):
         net = catalog.network(w["network"])
         try:
             st, conf, _fee = adapter(w["network"]).status(net, w["txid"])
@@ -315,9 +348,13 @@ def track_broadcast() -> int:
                 _refund(w, "failed", "chain_failed")
             notify(w["user_id"], "withdraw_rejected", path=f"/tx/{w['id']}", amount=w["amount"], asset=w["asset"], reason="")
             admin_alert(f"Withdrawal {w['id']} failed on-chain and was refunded.", "warn", "withdraw")
-        elif st == "dropped" or (st == "pending" and db.now() - (w["sent_at"] or db.now()) > 6 * 3600):
+        elif st == "dropped" and db.now() - (w["sent_at"] or 0) > 600 and net["kind"] in ("tron", "sol"):
+            # these transactions expire after about a minute: not on the chain by now means never → send again
+            db.x("UPDATE withdrawals SET status='approved', txid=NULL, error='retry: expired', updated_at=? WHERE id=? AND status IN ('broadcast','stuck')", (db.now(), w["id"]))
+            treasury.adjust(w["network"], w["asset"], D(w["amount"]))
+        elif w["status"] == "broadcast" and db.now() - (w["sent_at"] or db.now()) > 3 * 3600:
             db.update("withdrawals", {"id": w["id"]}, {"status": "stuck", "error": f"not confirmed ({st})", "updated_at": db.now()})
-            admin_alert(f"Withdrawal {w['id']} is not confirming ({st}). Check {w['txid']}.", "error", "withdraw")
+            admin_alert(f"Withdrawal {w['id']} is not confirming yet ({st}); it is checked until it does. {w['txid']}", "error", "withdraw")
     return done
 
 

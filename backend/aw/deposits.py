@@ -9,6 +9,7 @@ import re
 
 from . import catalog, db, events, keys, ledger, prices, settings
 from .chains import adapter, btc as btc_chain, evm as evm_chain, ton as ton_chain
+from .chains.base import cursors, save_cursors
 from .money import AppError, D, from_units, q_down, s
 from .notify import admin_alert, notify
 
@@ -76,9 +77,47 @@ def process(events_: list[dict]) -> int:
         try:
             if _process_one(ev):
                 credited += 1
-        except Exception:
+        except Exception as e:
             log.exception("deposit processing failed for %s/%s", ev.get("network"), ev.get("txid"))
+            _keep(ev, e)  # raises when even this cannot be stored: the scan mark then stays where it was
     return credited
+
+
+def _keep(ev: dict, err: Exception):
+    db.x("INSERT INTO pending_events(network, txid, idx, data, tries, error, created_at) VALUES(?,?,?,?,1,?,?) "
+         "ON CONFLICT(network, txid, idx) DO UPDATE SET tries=tries+1, error=excluded.error",
+         (ev["network"], ev["txid"], str(ev["idx"]), json.dumps(ev, default=str), str(err)[:250], db.now()))
+
+
+def retry_kept() -> int:
+    """Deposits whose processing failed once (a locked database, a missing price…) are tried again until they pass."""
+    n = 0
+    for r in db.q("SELECT * FROM pending_events ORDER BY created_at LIMIT 100"):
+        try:
+            n += bool(_process_one(json.loads(r["data"])))
+            db.x("DELETE FROM pending_events WHERE network=? AND txid=? AND idx=?", (r["network"], r["txid"], r["idx"]))
+        except Exception as e:
+            db.x("UPDATE pending_events SET tries=tries+1, error=? WHERE network=? AND txid=? AND idx=?", (str(e)[:250], r["network"], r["txid"], r["idx"]))
+            if r["tries"] == 5:
+                admin_alert(f"Deposit {r['txid']} on {r['network']} still cannot be processed: {str(e)[:150]}", "error", "deposit")
+    return n
+
+
+def settle_small(user_id: int | None = None) -> int:
+    """Deposits under the minimum are not lost: once a user's small ones add up to it on a network, all are credited."""
+    n = 0
+    for g in db.q("SELECT user_id, network, asset FROM chain_deposits WHERE status='below_min' AND user_id IS NOT NULL"
+                  + (" AND user_id=?" if user_id else "") + " GROUP BY user_id, network, asset", (user_id,) if user_id else ()):
+        an = catalog.asset_network(g["asset"], g["network"])
+        net = catalog.network(g["network"])
+        rows = db.q("SELECT * FROM chain_deposits WHERE status='below_min' AND user_id=? AND network=? AND asset=? AND confirmations>=?",
+                    (g["user_id"], g["network"], g["asset"], int(net["confirmations"] or 1)))
+        if net["kind"] == "evm":  # still on the chain?
+            rows = [r for r in rows if evm_chain.confirm_event(dict(r, raw_amount=int(r["raw_amount"])))]
+        if an and sum(D(r["amount"]) for r in rows) >= D(an["min_deposit"]):
+            for r in rows:
+                n += bool(credit(r["id"]))
+    return n
 
 
 def _process_one(ev: dict) -> bool:
@@ -135,10 +174,14 @@ def _process_one(ev: dict) -> bool:
                 db.x("UPDATE txs SET meta=?, updated_at=? WHERE id=? AND status='pending'",
                      (json.dumps({"confirmations": ev.get("confirmations") or 0, "required": need}), db.now(), row["tx_ref"]))
             pending_notice = False
+        small = row["status"] == "below_min" and confirmed
         if row["status"] != "seen" or not confirmed:
             if pending_notice:
                 notify(uid, "deposit_pending", path="/history", amount=s(amount), asset=asset, network=net["name"], conf=need)
-            return False
+            if not small:
+                return False
+    if small:
+        return settle_small(uid) > 0
     if fam == "evm" and not ev.get("final"):
         try:
             if not evm_chain.confirm_event(ev):
@@ -245,8 +288,10 @@ def scan_network(network_id: str) -> int:
         return 0
     if not db.one("SELECT 1 FROM deposit_addresses WHERE family=? LIMIT 1", (net["kind"],)):
         return 0
-    evs = adapter(network_id).scan(net)
+    with cursors() as marks:
+        evs = adapter(network_id).scan(net)
     n = process(evs)
+    save_cursors(marks)  # only now: every deposit found is stored
     # pending ones: re-evaluate confirmations next pass (log events are re-reported only once, so re-check by receipt)
     if net["kind"] == "evm":
         _recheck_pending_evm(net)
@@ -254,7 +299,7 @@ def scan_network(network_id: str) -> int:
 
 
 def _recheck_pending_evm(net: dict):
-    rows = db.q("SELECT * FROM chain_deposits WHERE network=? AND status='seen'", (net["id"],))
+    rows = db.q("SELECT * FROM chain_deposits WHERE network=? AND (status='seen' OR (status='below_min' AND confirmations<?))", (net["id"], int(net["confirmations"] or 1)))
     if not rows:
         return
     tip = evm_chain.head(net["id"])

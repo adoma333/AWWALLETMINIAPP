@@ -52,7 +52,7 @@ RPC = {
     "eth": _env("RPC_ETH", "https://ethereum-rpc.publicnode.com"),
     "bsc": _env("RPC_BSC", "https://bsc-rpc.publicnode.com"),
     "polygon": _env("RPC_POLYGON", "https://polygon-bor-rpc.publicnode.com"),
-    "arbitrum": _env("RPC_ARBITRUM", "https://arbitrum-one-rpc.publicnode.com"),
+    "arbitrum": _env("RPC_ARBITRUM", "https://arb1.arbitrum.io/rpc"),  # publicnode refuses eth_getLogs here
     "base": _env("RPC_BASE", "https://base-rpc.publicnode.com"),
     "avax": _env("RPC_AVAX", "https://avalanche-c-chain-rpc.publicnode.com"),
     "optimism": _env("RPC_OPTIMISM", "https://optimism-rpc.publicnode.com"),
@@ -76,4 +76,15 @@ BTC_API = _env("BTC_API", "https://mempool.space/api").rstrip("/")
 ONECLICK_JWT = _env("ONECLICK_JWT", "")
 LTC_API = _env("LTC_API", "https://litecoinspace.org/api").rstrip("/")
 
+# tried in order when the first provider fails; none of them needs a key
+RPC_FALLBACK = {
+    "eth": ["https://eth.drpc.org", "https://1rpc.io/eth"],
+    "bsc": ["https://bsc-dataseed.bnbchain.org", "https://1rpc.io/bnb"],
+    "polygon": ["https://polygon.drpc.org", "https://1rpc.io/matic"],
+    "arbitrum": ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
+    "base": ["https://mainnet.base.org", "https://1rpc.io/base"],
+    "avax": ["https://api.avax.network/ext/bc/C/rpc"],
+    "sol": ["https://solana-rpc.publicnode.com"],
+}
+TRON_FALLBACK = ["https://tron-rpc.publicnode.com", "https://api.tronstack.io"]  # full-node calls only (no history)
 TESTING = os.getenv("AW_TESTING") == "1"

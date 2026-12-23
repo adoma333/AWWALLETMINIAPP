@@ -3,10 +3,10 @@ from decimal import Decimal
 
 import pytest
 
-from aw import addresses, catalog, db, deposits, fees, keys, ledger, realswap, treasury, users
-from aw.chains import btc, ton
-from aw.chains.base import ChainError
-from conftest import fund
+from aw import addresses, catalog, db, deposits, fees, keys, ledger, netcost, realswap, treasury, users
+from aw.chains import btc, evm, ton
+from aw.chains.base import ChainError, NotSent
+from conftest import fund, hold
 
 DEST = "ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9"
 TX = "ab" * 32
@@ -73,45 +73,71 @@ def test_ltc_deposit_and_btc_coins_stay_apart(api, monkeypatch):
     assert "ltc" in treasury.hot_addresses()
 
 
-def test_ltc_fee_is_only_the_network_cost(monkeypatch):
+def test_ltc_fee_is_live_network_cost_plus_our_share(monkeypatch):
     Chain(monkeypatch).rate = 10
-    db.x("UPDATE networks SET enabled=0 WHERE kind='evm'")
-    treasury.refresh_gas()
-    q = fees.quote("withdraw", {"id": 1, "role": "user", "flags": {}}, "LTC", Decimal(1), network="ltc")
-    assert q["fee"] == Decimal("0.00002508")  # 209 vB × 10 litoshi × 1.2
+    monkeypatch.setattr(netcost, "_live", LIVE)
+    u = {"id": 1, "role": "user", "flags": {}}
+    q = fees.quote("withdraw", u, "LTC", Decimal(1), network="ltc", use_voucher=False)
+    assert q["network_fee"] == Decimal("0.00002299")  # 209 vB × 10 litoshi × 1.1
+    assert q["fee"] == Decimal("0.00502299")  # + 0.5 % of 1 LTC
+    owner = fees.quote("withdraw", dict(u, id=999), "LTC", Decimal(1), network="ltc")
+    assert owner["fee"] == owner["network_fee"]  # the owner's own account pays the network only
 
 
-def test_ltc_is_not_sold_without_backing(api):
+LIVE = netcost._live
+
+
+def test_nothing_is_sold_or_bought_with_coins_that_do_not_exist(api, monkeypatch):
+    monkeypatch.setitem(realswap.HTTP, "call", lambda *a, **k: [])
+    realswap._TOKENS.update(at=0.0, map=None)
     a = api(701)
     fund(701, "USDT", "500")
-    q = a.ok("post", "/api/swap/quote", {"from": "USDT", "to": "LTC", "amount": "100"})
-    assert a.post("/api/swap/execute", {"quote_id": q["id"]}).json()["error"] == "liquidity_limited"
+    hold(ltc_LTC="0.1", bsc_USDT="500")
+    assert a.post("/api/swap/quote", {"from": "USDT", "to": "LTC", "amount": "100"}).json()["error"] == "liquidity_limited"  # we hold 0.1, it needs 1
+    a.ok("post", "/api/swap/quote", {"from": "USDT", "to": "LTC", "amount": "9"})
+    hold(ltc_LTC="50", bsc_USDT="1")  # 500 USDT in the app, 1 in reality: they must not buy real Litecoin
+    assert a.post("/api/swap/quote", {"from": "USDT", "to": "LTC", "amount": "9"}).json()["error"] == "liquidity_limited"
+
+
+ADDR = {"ton": lambda: keys.derive("ton", 5)[0], "bsc": lambda: keys.derive("evm", 5)[0], "tron": lambda: keys.derive("tron", 5)[0]}
+USDT_BSC = "0x55d398326f99059fF775485246999027B3197955"
 
 
 class Exchange:
-    def __init__(self, monkeypatch):
-        self.out, self.status, self.quotes, self.hot, self.sends = 98_000_000, {"status": "PENDING_DEPOSIT"}, [], 0, []
-        realswap._TOKENS.update(at=0.0, ids=None)
+    def __init__(self, monkeypatch, origin="ton"):
+        self.out, self.status, self.quotes, self.hot, self.sends, self.origin = 98_000_000, {"status": "PENDING_DEPOSIT"}, [], 0, [], origin
+        self.fail = None
+        realswap._TOKENS.update(at=0.0, map=None)
         monkeypatch.setitem(realswap.HTTP, "call", self.call)
-        monkeypatch.setattr(ton, "balance", lambda *a: self.hot)
-        monkeypatch.setattr(ton, "sweep", lambda *a: 0)
-        monkeypatch.setattr(ton, "send", lambda net, an, to, units, memo=None, ref=None: self.sends.append((to, units)) or "seqno:1")
+        for mod in (ton, evm):
+            monkeypatch.setattr(mod, "balance", lambda *a: self.hot)
+            monkeypatch.setattr(mod, "send", self.send)
+            monkeypatch.setattr(mod, "sweep", lambda *a: 0)
+            monkeypatch.setattr(mod, "ops_tick", lambda *a: None)
+
+    def send(self, net, an, to, units, memo=None, ref=None):
+        if self.fail:
+            raise self.fail
+        self.sends.append((to, units))
+        return "seqno:1"
 
     def call(self, method, path, body=None, params=None):
         if path == "/v0/tokens":
-            return [{"blockchain": "ton", "symbol": "TON", "assetId": "ton-id", "decimals": 9}, {"blockchain": "ltc", "symbol": "LTC", "assetId": "ltc-id", "decimals": 8},
-                    {"blockchain": "ton", "symbol": "USDT", "assetId": "x", "decimals": 6, "contractAddress": "EQ"}]
+            return [{"blockchain": "ton", "symbol": "GRAM", "assetId": "ton-id", "decimals": 9}, {"blockchain": "ltc", "symbol": "LTC", "assetId": "ltc-id", "decimals": 8},
+                    {"blockchain": "bsc", "symbol": "USDT", "assetId": "usdt-bsc", "decimals": 18, "contractAddress": USDT_BSC},
+                    {"blockchain": "bsc", "symbol": "USDC", "assetId": "fake", "decimals": 18, "contractAddress": "0x" + "12" * 20}]
         if path == "/v0/quote":
             self.quotes.append(body)
             q = {"amountOut": str(self.out), "minAmountOut": str(self.out * 995 // 1000), "timeEstimate": 120}
-            return {"quote": q if body["dry"] else dict(q, depositAddress=keys.derive("ton", 5)[0])}
-        assert path == "/v0/status" and params["depositAddress"] == keys.derive("ton", 5)[0]
+            return {"quote": q if body["dry"] else dict(q, depositAddress=ADDR[self.origin]())}
+        assert path == "/v0/status" and params["depositAddress"] == ADDR[self.origin]()
         return self.status
 
 
 def _start(api, uid):
     a = api(uid)
     fund(uid, "TON", "20")  # $100
+    hold(ton_TON="20")
     q = a.ok("post", "/api/swap/quote", {"from": "TON", "to": "LTC", "amount": "20"})
     assert q["real"] and q["amount_out"] == "0.98" and q["cost_usd"] == "2" and not q["free"]
     r = a.ok("post", "/api/swap/execute", {"quote_id": q["id"], "idem": "k1"})
@@ -125,12 +151,16 @@ def test_gram_to_litecoin_really_arrives_and_can_be_withdrawn(api, monkeypatch):
     a, cid = _start(api, 702)
     realswap.tick()
     assert not ex.sends  # the hot wallet does not hold the Gram yet
-    ex.hot = 19_990_000_000
+    ex.hot = 20_000_000_000
+    ex.fail = NotSent("429")
+    realswap.tick()
+    assert db.val("SELECT status FROM conversions") == "queued"  # certainly not sent: it goes back in line …
+    ex.fail = None
     realswap.tick()
     realswap.tick()
-    assert [u for _, u in ex.sends] == [19_970_000_000]  # sent exactly once
+    assert [u for _, u in ex.sends] == [19_967_000_000]  # … and is sent exactly once
     live = ex.quotes[-1]
-    assert not live["dry"] and live["recipient"] == keys.treasury("ltc") and live["refundTo"] == keys.treasury("ton") and live["amount"] == "19970000000"
+    assert not live["dry"] and live["recipient"] == keys.treasury("ltc") and live["refundTo"] == keys.treasury("ton") and live["amount"] == "19967000000"
     # the exchange says done, but only a confirmed output on the chain counts — and only what it really paid
     ex.status = {"status": "SUCCESS", "swapDetails": {"amountOut": "99900000", "destinationChainTxHashes": [{"hash": TX}]}}
     chain.pay(TX, keys.treasury("ltc"), 97_900_000, confirmed=False)
@@ -142,14 +172,50 @@ def test_gram_to_litecoin_really_arrives_and_can_be_withdrawn(api, monkeypatch):
     assert ledger.available(702, "LTC") == Decimal("0.979") and ledger.balances(702)["TON"] == {"available": 0, "locked": 0}
     tx = a.ok("get", f"/api/txs/{cid}")
     assert tx["status"] == "completed" and tx["amount2"] == "0.979" and TX in tx["explorer"] and tx["meta"]["real"]
+    assert treasury.covered("LTC")
     # … and out again to an outside address
     p = a.ok("post", "/api/withdraw/preview", {"asset": "LTC", "network": "ltc", "address": DEST, "amount": "0.979"})
-    assert not p["internal"] and 0 < Decimal(p["fee"]) < Decimal("0.0001") and not p["voucher"]
+    assert not p["internal"] and 0 < Decimal(p["network_fee"])
     net = catalog.network("ltc")
     assert net["withdraw_mode"] == "auto"
-    btc.send(net, catalog.asset_network("LTC", "ltc"), DEST, int(Decimal(p["receive"]) * 10**8))
+    btc.send(net, catalog.asset_network("LTC", "ltc"), DEST, int(Decimal("0.978") * 10**8))
     assert len(chain.sent) == 1 and addresses.utxo_script("ltc", DEST).hex() in chain.sent[0]
     assert ledger.audit() == []
+
+
+def test_token_to_gram_uses_the_right_contract_and_keeps_our_margin(api, monkeypatch):
+    ex = Exchange(monkeypatch, origin="bsc")
+    a = api(705)
+    fund(705, "USDT", "100")
+    hold(bsc_USDT="100")
+    ex.out = 19_800_000_000  # 19.8 Gram = $99
+    q = a.ok("post", "/api/swap/quote", {"from": "USDT", "to": "TON", "amount": "100"})
+    assert q["real"] and Decimal(q["amount_out"]) == Decimal("19.8") * Decimal("0.992") and q["voucher"] is None
+    assert a.post("/api/swap/quote", {"from": "USDT", "to": "USDC", "amount": "50"}).json()["error"] == "liquidity_limited"  # same name, other contract
+    a.ok("post", "/api/swap/execute", {"quote_id": q["id"]})
+    ex.hot = 10**21
+    realswap.tick()
+    assert ex.quotes[-1]["originAsset"] == "usdt-bsc" and ex.quotes[-1]["destinationAsset"] == "ton-id" and len(ex.sends) == 1
+    ex.status = {"status": "SUCCESS", "swapDetails": {"amountOut": "19800000000", "destinationChainTxHashes": [{"hash": "other"}]}}
+    monkeypatch.setattr(ton, "received", lambda net, an, h, addr, since=0: [("x:ton", 5), ("y:ton", 19_799_600_000)])
+    realswap.tick()
+    got = ledger.available(705, "TON")
+    assert got == Decimal("19.7996") * Decimal("0.992") and ledger.balances(705)["USDT"]["locked"] == 0
+    assert Decimal(db.val("SELECT usd FROM revenue WHERE source='swap_spread'")) == Decimal("19.7996") * Decimal("0.008") * 5
+    assert treasury.spare("TON") == Decimal("19.7996") - got  # our margin is real Gram in the hot wallet
+    assert ledger.audit() == []
+
+
+def test_two_swaps_can_not_use_the_same_coins(api, monkeypatch):
+    Exchange(monkeypatch)
+    a, b = api(706), api(707)
+    fund(706, "TON", "20")
+    fund(707, "TON", "20")
+    hold(ton_TON="20")
+    qs = [x.ok("post", "/api/swap/quote", {"from": "TON", "to": "LTC", "amount": "20"}) for x in (a, b)]
+    a.ok("post", "/api/swap/execute", {"quote_id": qs[0]["id"]})
+    assert b.post("/api/swap/execute", {"quote_id": qs[1]["id"]}).json()["error"] == "liquidity_limited"
+    assert ledger.available(707, "TON") == 20
 
 
 @pytest.mark.parametrize("case", ["rate", "timeout", "refunded", "failed", "short"])
@@ -173,9 +239,16 @@ def test_real_conversion_that_does_not_happen_never_loses_gram(api, monkeypatch,
             ex.status = {"status": "SUCCESS", "swapDetails": {"destinationChainTxHashes": [{"hash": TX}]}}
             chain.pay(TX, keys.treasury("ltc"), 50_000_000)
         realswap.tick()
+        if case == "short":
+            assert ledger.available(703, "LTC") == 0
+            db.x("UPDATE conversions SET success_at=success_at-4000")
+            realswap.tick()
         if case in ("failed", "short"):
             assert st() == "stuck" and ledger.balances(703)["TON"]["locked"] == 20
-            assert realswap.admin_refund(cid) and not realswap.admin_refund(cid)
+            # it keeps asking by itself: when the exchange gives the coins back later, nobody has to do anything
+            ex.status = {"status": "REFUNDED"}
+            db.x("UPDATE conversions SET updated_at=updated_at-400")
+            realswap.tick()
     assert st() == "refunded" and ledger.available(703, "TON") == 20 and ledger.available(703, "LTC") == 0
     assert ledger.audit() == []
 
@@ -195,8 +268,9 @@ def test_provider_down_means_no_price_not_a_fake_swap(api, monkeypatch):
     def down(*a, **k):
         raise ChainError("503")
 
-    realswap._TOKENS.update(at=0.0, ids=None)
+    realswap._TOKENS.update(at=0.0, map=None)
     monkeypatch.setitem(realswap.HTTP, "call", down)
     a = api(704)
     fund(704, "TON", "20")
-    assert a.post("/api/swap/quote", {"from": "TON", "to": "LTC", "amount": "20"}).json()["error"] == "price_unavailable"
+    hold(ton_TON="20")
+    assert a.post("/api/swap/quote", {"from": "TON", "to": "LTC", "amount": "20"}).json()["error"] == "liquidity_limited"

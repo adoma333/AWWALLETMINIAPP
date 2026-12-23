@@ -8,11 +8,18 @@ from aw import admin_auth, catalog, db, deposits, gifts, keys, ledger, p2p, refe
 from aw.chains import base as chain_base
 from aw.chains import evm
 from aw.money import AppError
-from conftest import fund, set_prices
+from conftest import feature, fund, set_prices
 
 
 def bal(uid, asset):
     return ledger.available(uid, asset)
+
+
+def pay_with(monkeypatch, fake):
+    from aw import treasury
+
+    monkeypatch.setattr(withdrawals, "adapter", lambda nid: fake)
+    monkeypatch.setattr(treasury, "adapter", lambda nid: fake)
 
 
 def test_auth_registration_referral_and_language(api):
@@ -108,7 +115,7 @@ def test_evm_native_balance_accounting(api, monkeypatch):
     addr = a.ok("post", "/api/deposit/address", {"network": "eth"})["address"]
     balances = {addr: 0}
     monkeypatch.setattr(evm, "head", lambda nid: 1000)
-    monkeypatch.setattr(evm, "rpc", lambda nid, m, p: [] if m == "eth_getLogs" else None)
+    monkeypatch.setattr(evm, "rpc", lambda nid, m, p, **k: [] if m == "eth_getLogs" else None)
     monkeypatch.setattr(evm, "batch", lambda nid, calls: [hex(balances[c[1][0]]) for c in calls])
     net = {"id": "eth", "kind": "evm"}
     assert evm.scan(net) == []
@@ -216,13 +223,11 @@ def test_withdrawal_review_auto_send_confirm(api, monkeypatch):
     a.ok("post", "/api/security/pin", {"new_pin": "482917"})
     dest = "0x000000000000000000000000000000000000dEaD"
     pv = a.ok("post", "/api/withdraw/preview", {"asset": "USDT", "network": "bsc", "address": dest, "amount": "100"})
-    assert pv["fee"] == "0" and pv["voucher"]  # welcome fee-free voucher
+    assert pv["fee"] == "0.055" == pv["network_fee"] and pv["service_fee"] == "0" and pv["voucher"]  # welcome voucher: only the network is paid
     w = a.ok("post", "/api/withdraw", {"asset": "USDT", "network": "bsc", "address": dest, "amount": "100", "pin": "482917"})
-    assert w["status"] == "review"  # manual network + first withdrawal
+    assert w["status"] == "approved" and not w["release_at"]  # nobody has to confirm anything
     assert bal(190, "USDT") == Decimal("400")
     admin = {"Authorization": "Bearer " + admin_auth.session_for(999)["token"]}
-    db.x("UPDATE networks SET withdraw_mode='auto' WHERE id='bsc'")
-    assert a.c.post(f"/api/admin/withdrawals/{w['id']}/approve", headers=admin).status_code == 200
     sent = []
 
     class FakeAdapter:
@@ -236,16 +241,16 @@ def test_withdrawal_review_auto_send_confirm(api, monkeypatch):
         def status(self, net, txid):
             return "confirmed", 20, 0
 
-    monkeypatch.setattr(withdrawals, "adapter", lambda nid: FakeAdapter())
+    pay_with(monkeypatch, FakeAdapter())
     assert withdrawals.process_approved() == 1
-    assert sent == [(dest, 100 * 10 ** 18)]
+    assert sent == [(dest, 99945 * 10 ** 15)]
     assert withdrawals.track_broadcast() == 1
     t = a.ok("get", f"/api/txs/{w['id']}")
     assert t["status"] == "completed" and t["explorer"].endswith("11" * 32)
     assert ledger.balances(190)["USDT"]["locked"] == 0
     # second withdrawal: small → auto approved; fee applies now (voucher used)
     w2 = a.ok("post", "/api/withdraw", {"asset": "USDT", "network": "bsc", "address": dest, "amount": "50", "pin": "482917"})
-    assert w2["status"] == "approved" and w2["fee"] == "0.3"
+    assert w2["status"] == "approved" and w2["fee"] == "0.355"
     # reject path refunds
     db.x("UPDATE withdrawals SET status='review' WHERE id=?", (w2["id"],))
     a.c.post(f"/api/admin/withdrawals/{w2['id']}/reject", json={"reason": "test"}, headers=admin)
@@ -268,7 +273,7 @@ def test_withdrawal_send_error_never_auto_retries(api, monkeypatch):
         def send(self, *a, **k):
             raise RuntimeError("timeout after broadcast?")
 
-    monkeypatch.setattr(withdrawals, "adapter", lambda nid: Boom())
+    pay_with(monkeypatch, Boom())
     # a token contract is refused outright (coins sent there are lost)
     r = a.c.post("/api/withdraw/preview", json={"asset": "TRX", "network": "tron", "address": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "amount": "100"}, headers=a.h)
     assert r.json()["error"] == "address_is_contract"
@@ -326,6 +331,7 @@ def _p2p_users(api):
 
 
 def test_p2p_sell_ad_full_cycle(api):
+    feature(p2p=True, kyc=True)
     seller, buyer = _p2p_users(api)
     ad = seller.ok("post", "/api/p2p/ads", {"side": "sell", "asset": "USDT", "fiat": "USD", "price": "1.02", "total": "500", "min_fiat": "10",
                                             "max_fiat": "300", "methods": ["bank"], "terms": "Bank transfer only", "auto_reply": "Hi!",
@@ -358,6 +364,7 @@ def test_p2p_sell_ad_full_cycle(api):
 
 
 def test_p2p_buy_ad_cancel_expiry_and_appeal(api):
+    feature(p2p=True, kyc=True)
     seller, buyer = _p2p_users(api)
     buyer.ok("post", "/api/p2p/methods", {"method_id": "bank", "data": {"account_name": "B", "account_number": "9"}})
     db.update("users", {"id": 301}, {"kyc_level": 1})
@@ -504,7 +511,7 @@ def test_admin_verifies_network_tokens_on_chain(client, monkeypatch):
     chain = {"0x94b008aA00579c1307B0EF2c499aD98a8ce58e58": ("USDT", 6), "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85": ("USDC", 6),
              "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1": ("DAI", 18), "0x4200000000000000000000000000000000000042": ("OP", 18)}
     db.x("UPDATE asset_networks SET decimals=8 WHERE asset='USDC' AND network='optimism'")
-    monkeypatch.setattr(evm, "rpc", lambda nid, m, p: hex(10) if m == "eth_chainId" else None)
+    monkeypatch.setattr(evm, "rpc", lambda nid, m, p, **k: hex(10) if m == "eth_chainId" else None)
     monkeypatch.setattr(evm, "batch", lambda nid, calls: [abi_str(chain[calls[0][1][0]["to"]][0]), hex(chain[calls[0][1][0]["to"]][1])])
     r = client.post("/api/admin/networks/optimism/verify", json={}, headers=h).json()
     assert r["chain_id"] == 10 and not r["ok"]
@@ -585,6 +592,7 @@ def test_gemini_assistant_uses_tools_and_admin_keys_stay_secret(api, client, mon
 
 
 def test_kyc_scan_submit_review_and_private_files(api, client, monkeypatch):
+    feature(p2p=True, kyc=True)
     from aw import kyc, settings
 
     png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="

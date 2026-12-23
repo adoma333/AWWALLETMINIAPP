@@ -5,10 +5,11 @@ Transactions are built by the node, signed locally (secp256k1, r||s||recid over 
 TRC-20 sweeps first top up the deposit address with TRX for energy.
 """
 import hashlib
+import time
 from decimal import Decimal
 
 from .. import catalog, config, db, keys
-from .base import ChainError, event, http_get, http_post, log, state_get, state_set
+from .base import ChainError, NotSent, ambiguous, due, event, first_ok, http_get, http_post, log, state_get, state_set
 
 FEE_LIMIT_SUN = 100_000_000  # max 100 TRX burnt for a TRC-20 call
 
@@ -21,8 +22,13 @@ def _headers():
 
 
 def api(path: str, body: dict | None = None, get: bool = False, params: dict | None = None):
-    url = config.TRON_API + path
-    res = http_get(url, params, _headers()) if get else http_post(url, body or {}, _headers())
+    def one(base):
+        h = _headers() if base == config.TRON_API else {"Content-Type": "application/json"}
+        return http_get(base + path, params, h) if get else http_post(base + path, body or {}, h)
+
+    # history (/v1) exists only on TronGrid; broadcasts go to one node, its refusal is an answer
+    alone = path.startswith("/v1/") or "broadcast" in path
+    res = one(config.TRON_API) if alone else first_ok([config.TRON_API, *config.TRON_FALLBACK], one)
     if isinstance(res, dict) and (res.get("Error") or res.get("code") in ("SIGERROR", "CONTRACT_VALIDATE_ERROR", "BANDWITH_ERROR")):
         raise ChainError(f"tron {path}: {res.get('Error') or res.get('message') or res.get('code')}")
     return res
@@ -51,27 +57,30 @@ def sign(priv: bytes, raw_data_hex: str) -> tuple[str, str]:
 # ───────────────────────── deposits ─────────────────────────
 def scan(net: dict) -> list[dict]:
     nid = net["id"]
-    full_key = "tron:full"
-    full = db.now() - int(state_get(full_key, 0)) > 6 * 3600
-    rows = db.q("SELECT address FROM deposit_addresses WHERE family='tron'" + ("" if full else " AND watch_until>?"),
-                () if full else (db.now(),))
     out = []
-    for r in rows:
+    for r in due("tron", 20 if config.TRON_API_KEY else 3):
         try:
             out += _scan_address(nid, r["address"])
         except ChainError as e:
             log.warning("tron scan %s: %s", r["address"], e)
-    if full:
-        state_set(full_key, db.now())
+            if "429" in str(e):
+                break  # over the free limit: the rest is read next time
+        _pace()
     return out
+
+
+def _pace():
+    if not config.TESTING:
+        time.sleep(0.1 if config.TRON_API_KEY else 1.0)
 
 
 def _scan_address(nid: str, addr: str) -> list[dict]:
     key = f"tron:ts:{addr}"
     since = int(state_get(key, 0))
     events, newest = [], since
-    data = api(f"/v1/accounts/{addr}/transactions/trc20", get=True,
-               params={"only_confirmed": "true", "only_to": "true", "limit": 50, "min_timestamp": since}).get("data", [])
+    started = db.now() * 1000
+    data = _pages(f"/v1/accounts/{addr}/transactions/trc20", get=True,
+               params={"only_confirmed": "true", "only_to": "true", "limit": 100, "min_timestamp": since, "order_by": "block_timestamp,asc"})
     for t in data:
         if t.get("to") != addr or t.get("type") not in (None, "Transfer"):
             continue
@@ -81,8 +90,9 @@ def _scan_address(nid: str, addr: str) -> list[dict]:
         events.append(event(nid, t["transaction_id"], f"trc20:{contract}", addr, int(t["value"]), contract,
                             confirmations=999, final=True, from_address=t.get("from"),
                             decimals=int((t.get("token_info") or {}).get("decimals", 6))))
-    data = api(f"/v1/accounts/{addr}/transactions", get=True,
-               params={"only_confirmed": "true", "only_to": "true", "limit": 50, "min_timestamp": since}).get("data", [])
+    _pace()
+    data = _pages(f"/v1/accounts/{addr}/transactions", get=True,
+                  params={"only_confirmed": "true", "only_to": "true", "limit": 100, "min_timestamp": since, "order_by": "block_timestamp,asc"})
     for t in data:
         ts = int(t.get("block_timestamp", 0))
         newest = max(newest, ts)
@@ -100,7 +110,23 @@ def _scan_address(nid: str, addr: str) -> list[dict]:
                                 from_address=hex_to_b58(v["owner_address"])))
     if newest > since:
         state_set(key, newest - 60_000)  # small overlap; deposits are idempotent
+    elif not since:
+        state_set(key, started - 3600_000)  # nothing in its whole history: next time only look at what is new
     return events
+
+
+def _pages(path: str, get: bool, params: dict) -> list:
+    """All pages, oldest first (one page is 100 rows)."""
+    out = []
+    for _ in range(20):
+        res = api(path, get=get, params=params)
+        out += res.get("data", [])
+        fp = (res.get("meta") or {}).get("fingerprint")
+        if not fp or not res.get("data"):
+            break
+        params = dict(params, fingerprint=fp)
+        _pace()
+    return out
 
 
 def verify(net: dict, txid: str) -> list[dict]:
@@ -135,9 +161,15 @@ def _broadcast(priv: bytes, tx: dict) -> str:
     if tx.get("txID") and tx["txID"] != txid:
         raise ChainError("tron txID mismatch")
     tx["signature"] = [sig]
-    res = api("/wallet/broadcasttransaction", tx)
-    if not res.get("result"):
-        raise ChainError(f"tron broadcast: {res.get('code')} {res.get('message')}")
+    try:
+        res = api("/wallet/broadcasttransaction", tx)
+    except ChainError as e:
+        if ambiguous(e):
+            log.warning("tron broadcast answer unclear, following %s: %s", txid, e)
+            return txid  # known before sending and valid for one minute only: the chain tells whether it landed
+        raise NotSent(str(e)) from e
+    if not res.get("result") and res.get("code") != "DUP_TRANSACTION_ERROR":
+        raise NotSent(f"tron broadcast: {res.get('code')} {res.get('message')}")
     return txid
 
 
@@ -156,7 +188,43 @@ def _send_from(priv: bytes, frm: str, an: dict | None, to: str, units: int) -> s
 
 def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = None, ref: str | None = None) -> str:
     frm, priv = keys.derive("tron", keys.TREASURY_INDEX)
-    return _send_from(priv, frm, an, to, amount_units)
+    try:
+        return _send_from(priv, frm, an, to, amount_units)
+    except NotSent:
+        raise
+    except ChainError as e:  # the transaction could not even be built
+        raise NotSent(str(e)) from e
+
+
+def token_cost_sun(to: str, contract: str) -> int:
+    """TRX burnt by one TRC-20 transfer: the recipient who never held the token costs twice the energy."""
+    params = {p["key"]: p.get("value", 0) for p in api("/wallet/getchainparameters").get("chainParameter", [])}
+    energy = 65_000 if to != "new" and balance({}, to, {"contract": contract}) > 0 else 131_000
+    return energy * int(params.get("getEnergyFee") or 210) + 350 * int(params.get("getTransactionFee") or 1000)
+
+
+def received(net: dict, an: dict, txid: str, address: str, **_) -> list[tuple[str, int]]:
+    """What one transaction really paid to `address`: [(unique id, units)]."""
+    info = api("/walletsolidity/gettransactioninfobyid", {"value": txid})
+    if not info or not info.get("blockNumber"):
+        return []
+    out = []
+    if an.get("contract"):
+        for i, lg in enumerate(info.get("log", [])):
+            tp = lg.get("topics") or []
+            if len(tp) == 3 and tp[0] == "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef" \
+                    and hex_to_b58("41" + lg["address"][-40:]) == an["contract"] and hex_to_b58("41" + tp[2][-40:]) == address:
+                out.append((f"{txid}:{i}", int(lg["data"], 16)))
+        return out
+    tx = api("/walletsolidity/gettransactionbyid", {"value": txid})
+    for i, c in enumerate((tx.get("raw_data") or {}).get("contract", [])):
+        v = c.get("parameter", {}).get("value", {})
+        if c.get("type") == "TransferContract" and hex_to_b58(v["to_address"]) == address and (tx.get("ret") or [{}])[0].get("contractRet") == "SUCCESS":
+            out.append((f"{txid}:{i}", int(v["amount"])))
+    for i, t in enumerate(info.get("internal_transactions", [])):
+        if not t.get("rejected") and hex_to_b58(t.get("transferTo_address", "")) == address:
+            out += [(f"{txid}:in{i}", int(cv["callValue"])) for cv in t.get("callValueInfo", []) if cv.get("callValue") and not cv.get("tokenId")]
+    return out
 
 
 def status(net: dict, txid: str) -> tuple[str, int, int]:
@@ -183,7 +251,6 @@ def balance(net: dict, address: str, an: dict | None) -> int:
 
 
 # ───────────────────────── sweeping ─────────────────────────
-TOPUP_SUN = 30_000_000  # 30 TRX covers one USDT transfer to a fresh address (energy burn)
 
 
 def sweep(net: dict, min_usd: Decimal) -> int:
@@ -204,8 +271,9 @@ def sweep(net: dict, min_usd: Decimal) -> int:
             if bal <= 0 or Decimal(bal).scaleb(-an["decimals"]) * prices.usd(an["asset"]) < min_usd:
                 continue
             trx = balance(net, addr, None)
-            if trx < TOPUP_SUN:
-                return _op(net, "topup", treasury, addr, None, TOPUP_SUN - trx, "TRX")
+            need = token_cost_sun(treasury, an["contract"]) * 12 // 10
+            if trx < need:
+                return _op(net, "topup", treasury, addr, None, need - trx + 1_000_000, "TRX")
             return _op(net, "sweep_token", addr, treasury, an, bal, an["asset"])
         trx = balance(net, addr, None)
         value = trx - 1_100_000  # keep ~1.1 TRX for bandwidth

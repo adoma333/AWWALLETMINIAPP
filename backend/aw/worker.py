@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("aw.worker")
 STOP = threading.Event()
 
-SCAN_EVERY = {"evm": 30, "tron": 30, "sol": 30, "btc": 120, "ltc": 60, "ton": 15}
+SCAN_EVERY = {"evm": 20, "tron": 20, "sol": 20, "btc": 60, "ltc": 45, "ton": 12}
 
 
 def loop(name: str, every: float, fn, initial_delay: float = 0):
@@ -52,6 +52,11 @@ def _withdrawals():
         return
     withdrawals.process_approved()
     withdrawals.track_broadcast()
+
+
+def _deposit_retry():
+    deposits.retry_kept()
+    deposits.settle_small()
 
 
 def _expiries():
@@ -122,13 +127,14 @@ def main():
     loop("coinmeta", 86400, _coinmeta, 90)
     loop("chart-backfill", 3600, _chart_backfill, 150)
     loop("fx", 3600, _fx)
-    loop("withdrawals", 20, _withdrawals, 5)
+    loop("withdrawals", 8, _withdrawals, 5)
+    loop("deposit-retry", 60, _deposit_retry, 25)
     loop("expiries", 30, _expiries, 10)
     loop("treasury", 300, _treasury_fast, 60)
-    loop("holdings", 600, _holdings, 30)
+    loop("holdings", 180, _holdings, 15)
     loop("earn", 600, _earn, 40)
     loop("autoinvest", 60, _autoinvest, 20)
-    loop("realswap", 20, _realswap, 15)
+    loop("realswap", 10, _realswap, 15)
     loop("heartbeat", 30, _heartbeat)
     for net in db.q("SELECT id, kind FROM networks"):
         loop(f"scan-{net['id']}", SCAN_EVERY.get(net["kind"], 60), _scan(net["id"]), 3)

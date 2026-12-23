@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from .. import catalog, config, db, keys
 from ..money import D
-from .base import ChainError, event, http_post, log, state_get, state_set
+from .base import ChainError, NotSent, ambiguous, event, first_ok, http_post, log, state_get, state_set
 
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 LOG_RANGE = {"eth": 400, "bsc": 1500, "polygon": 1500, "arbitrum": 4000, "base": 1500, "avax": 1500, "optimism": 1500,
@@ -25,6 +25,7 @@ LOG_RANGE = {"eth": 400, "bsc": 1500, "polygon": 1500, "arbitrum": 4000, "base":
 OP_STACK = {"base", "optimism", "unichain", "opbnb", "mantle"}
 GAS_ORACLE = "0x420000000000000000000000000000000000000F"
 ADDR_CHUNK = 60
+HEAD_LAG = 3  # public providers sit behind several servers that differ by a block or two: never ask for the newest ones
 _ids = itertools.count(1)
 
 
@@ -33,20 +34,34 @@ def rpc_url(nid: str) -> str:
     return (net.get("config") or {}).get("rpc") or config.RPC.get(nid, "")
 
 
-def rpc(nid: str, method: str, params: list):
-    res = http_post(rpc_url(nid), {"jsonrpc": "2.0", "id": next(_ids), "method": method, "params": params})
-    if isinstance(res, dict) and res.get("error"):
-        raise ChainError(f"{nid} {method}: {res['error']}")
-    return res.get("result") if isinstance(res, dict) else None
+def rpc_urls(nid: str) -> list[str]:
+    return list(dict.fromkeys(u for u in [rpc_url(nid), *config.RPC_FALLBACK.get(nid, [])] if u))
+
+
+def rpc(nid: str, method: str, params: list, fallback: bool = True):
+    def one(url):
+        res = http_post(url, {"jsonrpc": "2.0", "id": next(_ids), "method": method, "params": params})
+        if isinstance(res, dict) and res.get("error"):
+            raise ChainError(f"{nid} {method}: {res['error']}")
+        return res.get("result") if isinstance(res, dict) else None
+
+    if not fallback or method in ("eth_sendRawTransaction", "eth_estimateGas"):  # their refusals are answers, not outages
+        return one(rpc_url(nid))
+    return first_ok(rpc_urls(nid), one)
 
 
 def batch(nid: str, calls: list[tuple[str, list]]) -> list:
     if not calls:
         return []
     body = [{"jsonrpc": "2.0", "id": i, "method": m, "params": p} for i, (m, p) in enumerate(calls)]
-    res = http_post(rpc_url(nid), body)
-    if not isinstance(res, list):
-        raise ChainError(f"{nid} batch failed")
+
+    def one(url):
+        r = http_post(url, body)
+        if not isinstance(r, list) or not any("result" in x for x in r):
+            raise ChainError(f"{nid} batch failed: {str(r)[:120]}")
+        return r
+
+    res = first_ok(rpc_urls(nid), one)
     by_id = {r.get("id"): r for r in res}
     out = []
     for i in range(len(calls)):
@@ -81,8 +96,13 @@ def confirmations_needed(nid: str) -> int:
 def scan(net: dict) -> list[dict]:
     nid = net["id"]
     out = []
-    tip = head(nid)
-    out += _scan_logs(nid, tip)
+    tip = head(nid) - HEAD_LAG
+    for _ in range(8):  # after an outage: several ranges per cycle until it has caught up
+        before = state_get(f"evm:{nid}:logs")
+        out += _scan_logs(nid, tip)
+        now = int(state_get(f"evm:{nid}:logs", tip))
+        if now >= tip or str(now) == str(before):
+            break
     out += _scan_native(nid, tip)
     return out
 
@@ -100,11 +120,10 @@ def _get_logs(nid: str, flt: dict) -> list:
     unlisted tokens are then found when the user pastes the hash (Deposit → check a transaction)."""
     if nid not in _NEEDS_ADDRESS:
         try:
-            return rpc(nid, "eth_getLogs", [flt]) or []
+            return rpc(nid, "eth_getLogs", [flt], fallback=False) or []
         except ChainError as e:
-            if "address" not in str(e).lower() and "-32701" not in str(e):
-                raise
-            _NEEDS_ADDRESS.add(nid)
+            if "address" in str(e).lower() or "-32701" in str(e):
+                _NEEDS_ADDRESS.add(nid)
     contracts = _listed_contracts(nid)
     out = []
     for i in range(0, len(contracts), 20):
@@ -121,6 +140,8 @@ def _scan_logs(nid: str, tip: int) -> list[dict]:
     start = last + 1
     if start > tip:
         return []
+    if tip - start > 20 * LOG_RANGE.get(nid, 1000):
+        log.warning("evm %s: %s blocks behind, catching up", nid, tip - start)
     end = min(tip, start + LOG_RANGE.get(nid, 1000) - 1)
     events = []
     for i in range(0, len(addrs), ADDR_CHUNK):
@@ -250,9 +271,15 @@ def _sign_send(nid: str, priv: bytes, frm: str, to: str, value: int, data: bytes
     tx["gas"] = gas
     tx.update(_fees(nid))
     signed = Account.sign_transaction(tx, priv)
-    raw = signed.raw_transaction
-    txh = rpc(nid, "eth_sendRawTransaction", ["0x" + raw.hex()])
-    return txh or "0x" + signed.hash.hex()
+    raw, txh = signed.raw_transaction, "0x" + signed.hash.hex().removeprefix("0x")
+    try:
+        return rpc(nid, "eth_sendRawTransaction", ["0x" + raw.hex().removeprefix("0x")]) or txh
+    except ChainError as e:
+        msg = str(e).lower()
+        if ambiguous(e) or "already known" in msg or "already imported" in msg or "alreadyknown" in msg:
+            log.warning("evm %s broadcast answer unclear, following %s: %s", nid, txh, e)
+            return txh  # the hash is known before sending: the chain itself tells whether it landed
+        raise NotSent(str(e)) from e
 
 
 def transfer_data(to: str, amount: int) -> bytes:
@@ -262,9 +289,14 @@ def transfer_data(to: str, amount: int) -> bytes:
 def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = None, ref: str | None = None) -> str:
     nid = net["id"]
     frm, priv = keys.derive("evm", keys.TREASURY_INDEX)
-    if an.get("contract"):
-        return _sign_send(nid, priv, frm, an["contract"], 0, transfer_data(to, amount_units))
-    return _sign_send(nid, priv, frm, to, amount_units, b"", gas=None)
+    try:
+        if an.get("contract"):
+            return _sign_send(nid, priv, frm, an["contract"], 0, transfer_data(to, amount_units))
+        return _sign_send(nid, priv, frm, to, amount_units, b"", gas=None)
+    except NotSent:
+        raise
+    except ChainError as e:  # nonce, gas or price could not be read: nothing was broadcast
+        raise NotSent(str(e)) from e
 
 
 def status(net: dict, txid: str) -> tuple[str, int, int]:
@@ -280,6 +312,24 @@ def status(net: dict, txid: str) -> tuple[str, int, int]:
         return "failed", 0, fee
     conf = head(nid) - int(rc["blockNumber"], 16) + 1
     return ("confirmed" if conf >= confirmations_needed(nid) else "pending"), conf, fee
+
+
+def received(net: dict, an: dict, txid: str, address: str, **_) -> list[tuple[str, int]]:
+    """What one transaction really paid to `address`: [(unique id, units)]."""
+    nid = net["id"]
+    rc = rpc(nid, "eth_getTransactionReceipt", [txid])
+    if not rc or rc.get("status") != "0x1" or head(nid) - int(rc["blockNumber"], 16) + 1 < min(confirmations_needed(nid), 12):
+        return []
+    if an.get("contract"):
+        return [(f"{txid}:log{int(lg['logIndex'], 16)}", int(lg["data"], 16)) for lg in rc.get("logs", [])
+                if len(lg.get("topics", [])) == 3 and lg["topics"][0] == TRANSFER_TOPIC and lg["address"].lower() == an["contract"].lower()
+                and _unpad(lg["topics"][2]).lower() == address.lower()]
+    tx = rpc(nid, "eth_getTransactionByHash", [txid]) or {}
+    if (tx.get("to") or "").lower() == address.lower() and int(tx.get("value", "0x0"), 16) > 0:
+        return [(f"{txid}:native", int(tx["value"], 16))]
+    n = int(rc["blockNumber"], 16)  # paid from inside a contract: our balance before and after that block shows it
+    a, b = (int(rpc(nid, "eth_getBalance", [address, _hex(x)]), 16) for x in (n - 1, n))
+    return [(f"{txid}:native", b - a)] if b > a else []
 
 
 def balance(net: dict, address: str, an: dict | None) -> int:

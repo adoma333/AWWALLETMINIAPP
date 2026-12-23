@@ -14,7 +14,7 @@ def test_evm_token_withdraw_is_signed_by_hot_wallet(monkeypatch):
 
     sent = {}
 
-    def rpc(nid, method, params):
+    def rpc(nid, method, params, **k):
         if method == "eth_getTransactionCount":
             return "0x7"
         if method == "eth_estimateGas":
@@ -59,7 +59,7 @@ def test_evm_log_scan_parses_transfers(monkeypatch):
     log = {"address": "0x55d398326f99059ff775485246999027b3197955", "blockNumber": hex(1990), "transactionHash": "0x" + "aa" * 32,
            "logIndex": "0x4", "data": hex(7 * 10 ** 18), "removed": False,
            "topics": [evm.TRANSFER_TOPIC, "0x" + "0" * 24 + "1" * 40, "0x" + "0" * 24 + addr.lower()[2:]]}
-    monkeypatch.setattr(evm, "rpc", lambda nid, m, p: [log] if m == "eth_getLogs" else None)
+    monkeypatch.setattr(evm, "rpc", lambda nid, m, p, **k: [log] if m == "eth_getLogs" else None)
     db.x("INSERT INTO scan_state(key, value) VALUES('evm:bsc:logs', '1980')")
     evs = evm._scan_logs("bsc", 2000)
     assert len(evs) == 1 and evs[0]["address"] == addr and evs[0]["raw_amount"] == 7 * 10 ** 18 and evs[0]["confirmations"] == 11
@@ -77,7 +77,7 @@ def test_evm_log_scan_falls_back_to_listed_contracts(monkeypatch):
            "topics": [evm.TRANSFER_TOPIC, "0x" + "0" * 24 + "2" * 40, "0x" + "0" * 24 + addr.lower()[2:]]}
     seen = []
 
-    def rpc(nid, m, p):
+    def rpc(nid, m, p, **k):
         seen.append(p[0].get("address"))
         if not p[0].get("address"):
             raise evm.ChainError("bsc eth_getLogs: {'code': -32701, 'message': 'Please specify an address in your request'}")
@@ -294,7 +294,7 @@ def test_new_evm_networks_are_seeded_off_and_share_the_address():
 
 
 def test_op_stack_l1_fee_is_counted(monkeypatch):
-    def rpc(nid, method, params):
+    def rpc(nid, method, params, **k):
         if method == "eth_getTransactionReceipt":
             return {"gasUsed": hex(21000), "effectiveGasPrice": hex(10), "l1Fee": hex(5000), "status": "0x1", "blockNumber": "0x1"}
         if method == "eth_blockNumber":

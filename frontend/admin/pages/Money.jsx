@@ -167,6 +167,15 @@ function Treasury() {
         <Stat label="Difference" value={usd(gap)} tone={gap >= 0 ? 'ok' : 'danger'} />
         <Stat label="Balances checked" value={fmtAgo(t.updated_at)} />
       </div>
+      {t.missing?.length > 0 && (
+        <Card title="Coins to add">
+          <p className="dim small">Users see these coins in the app, but the wallets do not hold them yet. Payouts and swaps of these coins wait and continue by themselves as soon as the coins arrive.</p>
+          <Table rows={t.missing} rowKey={(r) => r.asset} cols={[
+            ['Coin', (r) => <b>{r.asset}</b>], ['Missing', (r) => <span className="down">{num(r.missing)}</span>, 'r'], ['USD', (r) => usd(r.usd), 'r'],
+            ['Send to (any one network)', (r) => r.send_to.slice(0, 4).map((x) => <div key={x.network}>{x.network}: <Copy text={x.address}>{x.address.slice(0, 12)}…</Copy></div>)],
+          ]} />
+        </Card>
+      )}
       <Card title="Coverage by asset" right={<ActBtn small run={() => post('/treasury/refresh')} ok="Balances refreshed" onDone={reload}>↻ Read on-chain balances</ActBtn>}>
         <Table rows={t.rows} rowKey={(r) => r.asset} cols={[
           ['Asset', (r) => <b>{r.asset}</b>], ['Owed to users', (r) => num(r.liabilities), 'r'], ['Hot wallet', (r) => num(r.hot), 'r'],

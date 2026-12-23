@@ -1,7 +1,6 @@
 """TON adapter — every user has a personal wallet (v4r2, derived from the master seed). No memo needed.
 
-Deposits: each user address is scanned on toncenter v3 (TON + any jetton). Recently active addresses are scanned
-every cycle, all others on a slow rotation. Funds are consolidated into the hot wallet by `sweep` (TON directly;
+Deposits: all user addresses are read together on toncenter v3 (TON + any jetton), every cycle. Funds are consolidated into the hot wallet by `sweep` (TON directly;
 jettons after a small TON top-up for gas). The old shared-address + memo deposits are still recognised for users who
 received a memo earlier. Withdrawals go out from the hot wallet; sends from one wallet are serialised (seqno).
 """
@@ -12,13 +11,15 @@ import time
 from decimal import Decimal
 
 from .. import config, db, keys
-from .base import ChainError, event, http_get, http_post, state_get, state_set
+from .base import ChainError, Maybe, NotSent, event, http_get, http_post, log, state_get, state_set
 
 JETTON_FWD_NANO = 50_000_000      # 0.05 TON attached to a jetton transfer (excess comes back)
 FORWARD_TON = 1                   # 1 nanoton so the receiver gets a notification with the comment
 SWEEP_GAS_NANO = 80_000_000       # TON sent to a user wallet so it can move its jettons to the hot wallet
 SWEEP_MIN_TON_NANO = 120_000_000  # sweep native TON once a user wallet holds at least 0.12 TON
-ROTATION = 25                     # addresses scanned per cycle on the slow pass
+TONAPI = "https://tonapi.io/v2"    # second door for sending when toncenter is busy
+VALID_SECONDS = 60                # a signed message is worthless after this
+GAS_RESERVE_NANO = 15_000_000     # must stay beside a TON payout for its own network fee
 _SEND_LOCKS: dict[str, threading.Lock] = {}
 _OURS = {"at": 0.0, "map": {}}
 
@@ -27,11 +28,27 @@ def _h():
     return {"X-API-Key": config.TONCENTER_KEY} if config.TONCENTER_KEY else {}
 
 
+_GATE = threading.Lock()
+_LAST = {"at": 0.0}
+
+
+def _turn():
+    """toncenter answers one question per second without a key (ten with one): wait for our turn instead of being refused."""
+    if config.TESTING:
+        return
+    gap = 0.11 if config.TONCENTER_KEY else 1.1
+    with _GATE:
+        time.sleep(max(0.0, _LAST["at"] + gap - time.time()))
+        _LAST["at"] = time.time()
+
+
 def v3(path: str, params: dict | None = None):
+    _turn()
     return http_get(config.TONCENTER_API + path, params, _h())
 
 
 def v2_get(path: str, params: dict | None = None):
+    _turn()
     res = http_get(config.TONCENTER_V2 + path, params, _h())
     if isinstance(res, dict) and res.get("ok") is False:
         raise ChainError(f"toncenter {path}: {res.get('error')}")
@@ -171,97 +188,44 @@ def _is_internal(src: str | None) -> bool:
     return r == raw(treasury()) or r in ours()
 
 
-def _pace():
-    if not config.TESTING:
-        time.sleep(0.12 if config.TONCENTER_KEY else 1.05)  # toncenter: 1 rps without a key, 10 rps with one
-
-
 # ───────────────────────── deposits ─────────────────────────
+OVERLAP = 900        # seconds read again every time (the indexer may be late); deposits are idempotent
+FIRST_LOOK = 14 * 86400
+CHUNK = 60           # accounts per request
+
+
 def scan(net: dict) -> list[dict]:
-    nid = net["id"]
-    out = _scan_legacy(nid)
-    from .base import all_addresses, watched
-
-    hot = {r["address"] for r in watched("ton") if r.get("hd_index") is not None}
-    every = [r["address"] for r in all_addresses("ton") if r.get("hd_index") is not None]
-    if every:
-        cur = int(state_get("ton:rot", 0)) % len(every)
-        batch = every[cur:cur + ROTATION] + every[:max(0, cur + ROTATION - len(every))]
-        state_set("ton:rot", (cur + ROTATION) % len(every))
-        hot |= set(batch)
-    for addr in hot:
-        try:
-            out += _scan_address(nid, addr)
-        except ChainError as e:
-            from .base import log
-
-            log.warning("ton scan %s: %s", addr, e)
+    """Every wallet in one question instead of one question per wallet: new deposits of all users are found in seconds,
+    even without a toncenter key. Oldest first, page by page, so a burst of deposits is never skipped."""
+    nid, tre = net["id"], treasury()
+    rows = db.q("SELECT address FROM deposit_addresses WHERE family='ton' AND hd_index IS NOT NULL")
+    mine = {raw(a): a for a in [tre, *(r["address"] for r in rows)]}
+    started = int(time.time())
+    out = []
+    for path, field, who, extra in (("/transactions", "transactions", "account", {}),
+                                    ("/jetton/transfers", "jetton_transfers", "owner_address", {"direction": "in"})):
+        key = f"ton:seen:{field}"
+        since = int(state_get(key, started - FIRST_LOOK)) - OVERLAP
+        accounts = list(mine)
+        for i in range(0, len(accounts), CHUNK):
+            for row in _pages(path, field, {who: accounts[i:i + CHUNK], "start_utime": since, **extra}):
+                addr = mine.get((row.get("account") or row.get("destination") or "").lower())
+                if not addr:
+                    continue
+                evs = parse_native(nid, row, addr) if field == "transactions" else [parse_jetton(nid, row, addr)]
+                # the hot wallet itself also receives our own funding and exchange payouts: only an old memo makes it a deposit
+                out += [e for e in evs if e and (addr != tre or any(c.isdigit() for c in e.get("memo") or ""))]
+        state_set(key, started)
     return out
 
 
-def _scan_address(nid: str, addr: str) -> list[dict]:
+def _pages(path: str, field: str, params: dict, size: int = 200) -> list[dict]:
     out = []
-    key = f"ton:lt:{raw(addr)}"
-    last = int(state_get(key, 0))
-    params = {"account": addr, "limit": 50, "sort": "desc"}
-    if last:
-        params["start_lt"] = last + 1
-    txs = (v3("/transactions", params) or {}).get("transactions", [])
-    _pace()
-    top = last
-    for tx in txs:
-        top = max(top, int(tx.get("lt", 0)))
-        out += parse_native(nid, tx, addr)
-    jkey = f"ton:jlt:{raw(addr)}"
-    jlast = int(state_get(jkey, 0))
-    jp = {"owner_address": addr, "direction": "in", "limit": 50, "sort": "desc"}
-    if jlast:
-        jp["start_lt"] = jlast + 1
-    jts = (v3("/jetton/transfers", jp) or {}).get("jetton_transfers", [])
-    _pace()
-    jtop = jlast
-    for jt in jts:
-        jtop = max(jtop, int(jt.get("transaction_lt", 0)))
-        ev = parse_jetton(nid, jt, addr)
-        if ev:
-            out.append(ev)
-    if top > last:
-        state_set(key, top)
-    if jtop > jlast:
-        state_set(jkey, jtop)
-    return out
-
-
-def _scan_legacy(nid: str) -> list[dict]:
-    """Deposits to the hot wallet carrying an old personal memo (users who were given a memo before)."""
-    tre = treasury()
-    out = []
-    last_lt = int(state_get("ton:lt", 0))
-    params = {"account": tre, "limit": 100, "sort": "desc"}
-    if last_lt:
-        params["start_lt"] = last_lt + 1
-    txs = (v3("/transactions", params) or {}).get("transactions", [])
-    _pace()
-    max_lt = last_lt
-    for tx in txs:
-        max_lt = max(max_lt, int(tx.get("lt", 0)))
-        out += parse_native(nid, tx, tre)
-    if max_lt > last_lt:
-        state_set("ton:lt", max_lt)
-    last_j = int(state_get("ton:jlt", 0))
-    jp = {"owner_address": tre, "direction": "in", "limit": 100, "sort": "desc"}
-    if last_j:
-        jp["start_lt"] = last_j + 1
-    jts = (v3("/jetton/transfers", jp) or {}).get("jetton_transfers", [])
-    _pace()
-    max_j = last_j
-    for jt in jts:
-        max_j = max(max_j, int(jt.get("transaction_lt", 0)))
-        ev = parse_jetton(nid, jt, tre)
-        if ev:
-            out.append(ev)
-    if max_j > last_j:
-        state_set("ton:jlt", max_j)
+    for page in range(50):
+        rows = (v3(path, dict(params, limit=size, offset=page * size, sort="asc")) or {}).get(field, [])
+        out += rows
+        if len(rows) < size:
+            break
     return out
 
 
@@ -335,19 +299,29 @@ def verify(net: dict, txid: str) -> list[dict]:
 
 # ───────────────────────── sending ─────────────────────────
 def seqno(addr: str) -> int:
-    info = v2_get("/getWalletInformation", {"address": addr}) or {}
+    try:
+        info = v2_get("/getWalletInformation", {"address": addr}) or {}
+    except ChainError:
+        return int((http_get(f"{TONAPI}/wallet/{addr}/seqno") or {})["seqno"])
     if info.get("account_state") in ("uninitialized", "uninit", None) and not info.get("seqno"):
         return 0
     return int(info.get("seqno") or 0)
 
 
 def _send_boc(msg) -> None:
+    """Hand the signed message to toncenter, and to a second provider when it is busy. The same message twice is
+    harmless: a wallet accepts one message per seqno."""
     from tonsdk.utils import bytes_to_b64str
 
     boc = bytes_to_b64str(msg.to_boc(False))
-    res = http_post(config.TONCENTER_V2 + "/sendBoc", {"boc": boc}, _h())
-    if isinstance(res, dict) and res.get("ok") is False:
-        raise ChainError(f"ton sendBoc: {res.get('error')}")
+    try:
+        _turn()
+        res = http_post(config.TONCENTER_V2 + "/sendBoc", {"boc": boc}, _h())
+        if isinstance(res, dict) and res.get("ok") is False:
+            raise ChainError(f"ton sendBoc: {res.get('error')}")
+    except ChainError as e:
+        log.warning("toncenter did not take the message (%s), trying tonapi", str(e)[:160])
+        http_post(TONAPI + "/blockchain/message", {"boc": boc})
 
 
 def query_id_for(ref: str) -> int:
@@ -366,30 +340,50 @@ def _lock(addr: str) -> threading.Lock:
     return _SEND_LOCKS.setdefault(raw(addr), threading.Lock())
 
 
-def _wait_seqno(addr: str, old: int, timeout: float = 45) -> bool:
-    """A wallet accepts one message per seqno: wait until the last one landed before signing the next."""
+def _wait_seqno(addr: str, old: int, timeout: float = 45) -> bool | None:
+    """True: the message landed. False: it had not when the time was up. None: could not be read."""
     if config.TESTING:
         return True
-    end = time.time() + timeout
-    while time.time() < end:
+    end, seen = time.time() + timeout, None
+    while True:
         time.sleep(3)
         try:
-            if seqno(addr) > old:
+            seen = seqno(addr) > old
+            if seen:
                 return True
-        except ChainError:
-            continue
-    return False
+        except Exception:
+            seen = None
+        if time.time() > end:
+            return seen
 
 
 def _transfer(priv: bytes, frm: str, to: str, amount: int, payload=None, send_mode: int = 3) -> int:
-    """Sign and send one message from one of our wallets (serialised per wallet). Returns the seqno used."""
+    """Sign and send one message from one of our wallets (serialised per wallet). Returns the seqno used.
+
+    Every try is signed again (a signature is only good for a minute) but with the SAME seqno, and a wallet executes one
+    message per seqno, so however often this repeats the money can leave only once."""
     wallet = keys.ton_wallet(priv)
     with _lock(frm):
-        sq = seqno(frm)
-        msg = wallet.create_transfer_message(to_addr=to, amount=amount, seqno=sq, payload=payload, send_mode=send_mode)["message"]
-        _send_boc(msg)
-        _wait_seqno(frm, sq)
-    return sq
+        try:
+            sq = seqno(frm)
+        except Exception as e:
+            raise NotSent(f"wallet state not readable: {e}") from e
+        why, landed = "", None
+        for _ in range(4):
+            msg = wallet.create_transfer_message(to_addr=to, amount=amount, seqno=sq, payload=payload, send_mode=send_mode)["message"]
+            try:
+                _send_boc(msg)
+                wait = VALID_SECONDS + 15
+            except Exception as e:
+                why, wait = str(e)[:200], 8
+            landed = _wait_seqno(frm, sq, wait)
+            if landed:
+                return sq
+        if why:  # the last tries were refused: let their signatures run out before saying "nothing was sent"
+            landed = _wait_seqno(frm, sq, VALID_SECONDS + 10)
+        if landed:
+            return sq
+    raise (NotSent if landed is False else Maybe)(f"ton: the network did not take the message {why}")
 
 
 def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = None, ref: str | None = None) -> str:
@@ -398,16 +392,31 @@ def send(net: dict, an: dict, to: str, amount_units: int, memo: str | None = Non
 
     priv = keys.derive("ton", keys.TREASURY_INDEX)[1]
     tre = treasury()
+    started = int(time.time())
     if an.get("contract"):
         qid = query_id_for(ref or f"{to}:{amount_units}:{time.time()}")
         payload = (b"\x00\x00\x00\x00" + memo.encode()) if memo else None
         body = JettonWallet().create_transfer_body(to_address=Address(to), jetton_amount=amount_units, forward_amount=FORWARD_TON,
                                                    forward_payload=payload, response_address=Address(tre), query_id=qid)
-        jw = jetton_wallet(tre, an["contract"])
+        try:
+            jw = jetton_wallet(tre, an["contract"])
+        except ChainError as e:
+            raise NotSent(str(e)) from e
         sq = _transfer(priv, tre, friendly(jw, True), JETTON_FWD_NANO, body)
         return f"seqno:{sq}:q:{qid}"
     sq = _transfer(priv, tre, to, amount_units, memo or None)
-    return f"seqno:{sq}:to:{raw(to)}:{amount_units}"
+    return f"seqno:{sq}:to:{raw(to)}:{amount_units}:{started}"
+
+
+def received(net: dict, an: dict, txid: str | None, address: str, since: int = 0, **_) -> list[tuple[str, int]]:
+    """Everything that reached `address` since then: [(unique id, units)]. The exchange reports its own transaction, not
+    the one on our wallet, so the caller picks the payment that matches."""
+    if an.get("contract"):
+        rows = _pages("/jetton/transfers", "jetton_transfers", {"owner_address": address, "direction": "in", "start_utime": since})
+        evs = [parse_jetton(net["id"], r, address) for r in rows]
+        return [(f"{e['txid']}:jetton", e["raw_amount"]) for e in evs if e and e["contract"] == an["contract"]]
+    evs = [e for r in _pages("/transactions", "transactions", {"account": address, "start_utime": since}) for e in parse_native(net["id"], r, address)]
+    return [(f"{e['txid']}:ton", e["raw_amount"]) for e in evs]
 
 
 def status(net: dict, txid: str) -> tuple[str, int, int]:
@@ -420,12 +429,32 @@ def status(net: dict, txid: str) -> tuple[str, int, int]:
         return "pending", 0, 0
     tre = treasury()
     if parts[2] == "q":
-        res = v3("/jetton/transfers", {"owner_address": tre, "direction": "out", "limit": 50, "sort": "desc"}) or {}
+        res = v3("/jetton/transfers", {"owner_address": tre, "direction": "out", "limit": 100, "sort": "desc"}) or {}
         for jt in res.get("jetton_transfers", []):
             if str(jt.get("query_id")) == parts[3]:
                 return ("failed" if jt.get("transaction_aborted") else "confirmed"), 1, 0
         return "pending", 0, 0
-    return "confirmed", 1, 0
+    # the counter moved, but a wallet also moves it when it skips a transfer it cannot pay: look for the transfer itself
+    st, _h = _native_out(parts)
+    return st, int(st == "confirmed"), 0
+
+
+def _native_out(parts: list[str]) -> tuple[str, str | None]:
+    dest, amount = parts[3] + ":" + parts[4], parts[5]
+    sent = int(parts[6]) if len(parts) > 6 else 0
+    params = {"account": treasury(), "limit": 100, "sort": "desc"}
+    if sent:
+        params["start_utime"] = sent - 30
+    skipped = False
+    for tx in (v3("/transactions", params) or {}).get("transactions", []):
+        outs = tx.get("out_msgs") or []
+        if any(om.get("destination") and raw(om["destination"]) == dest and str(om.get("value")) == amount for om in outs):
+            return "confirmed", tx.get("hash")
+        act = (tx.get("description") or {}).get("action") or {}
+        own = not (tx.get("in_msg") or {}).get("source")  # an order signed by us
+        if sent and own and not outs and int(act.get("skipped_actions") or 0) > 0 and int(tx.get("now") or 0) <= sent + 300:
+            skipped = True
+    return ("failed" if skipped else "pending"), None
 
 
 def resolve_hash(txid: str) -> str | None:
@@ -440,16 +469,7 @@ def resolve_hash(txid: str) -> str | None:
             if str(jt.get("query_id")) == parts[3]:
                 return jt.get("transaction_hash")
         return None
-    dest, amount = parts[3] + ":" + parts[4], parts[5]
-    res = v3("/transactions", {"account": tre, "limit": 50, "sort": "desc"}) or {}
-    for tx in res.get("transactions", []):
-        for om in tx.get("out_msgs") or []:
-            try:
-                if raw(om.get("destination", "")) == dest and str(om.get("value")) == amount:
-                    return tx.get("hash")
-            except Exception:
-                continue
-    return None
+    return _native_out(parts)[1]
 
 
 def balance(net: dict, address: str, an: dict | None) -> int:
@@ -485,11 +505,9 @@ def sweep(net: dict, min_usd: Decimal) -> int:
             continue
         try:
             native = balance(net, addr, None)
-            _pace()
             acted = False
             for an in jettons:
                 units = balance(net, addr, an)
-                _pace()
                 if units <= 0:
                     continue
                 usd = from_units(units, an["decimals"]) * prices.usd(an["asset"])
@@ -519,7 +537,6 @@ def sweep(net: dict, min_usd: Decimal) -> int:
                 if balance(net, addr, an) > 0:
                     still_tokens = True
                     break
-                _pace()
             if native >= SWEEP_MIN_TON_NANO and not still_tokens:
                 priv = keys.key_for_address("ton", addr)
                 _transfer(priv, addr, tre, 0, None, send_mode=128)  # 128 = carry the whole remaining balance
@@ -531,8 +548,6 @@ def sweep(net: dict, min_usd: Decimal) -> int:
                 # wallet is empty (or dust only): its deposits are consolidated
                 db.x("UPDATE chain_deposits SET note='swept' WHERE network='ton' AND address=? AND status='credited'", (addr,))
         except ChainError as e:
-            from .base import log
-
             log.warning("ton sweep %s: %s", addr, e)
     return done
 

@@ -342,7 +342,7 @@ def complete(prompt: str, max_tokens: int = 3000) -> str | None:
 FAQ = {
     "deposit": {"en": "To deposit: open Deposit → choose the coin → choose the network → copy the address (and memo for TON). Deposits are credited after the network confirmations shown on that screen. If yours hasn't arrived, paste the transaction hash in Deposit → “Check my transaction”.",
                 "ar": "للإيداع: افتح «إيداع» ← اختر العملة ← اختر الشبكة ← انسخ العنوان (والمذكرة Memo لشبكة TON). يُضاف الإيداع بعد عدد التأكيدات الظاهر في الصفحة. إن لم يصل، الصق رمز المعاملة (Hash) في «إيداع» ← «تحقق من معاملتي»."},
-    "withdraw": {"en": "Withdrawals are usually sent within minutes. Large or first withdrawals get a short security review. You can follow the status in History; each withdrawal shows its blockchain link once sent.",
+    "withdraw": {"en": "Withdrawals are usually sent within minutes. A large or unusual withdrawal waits a few minutes by itself for your protection (you can cancel it meanwhile). You can follow the status in History; each withdrawal shows its blockchain link once sent.",
                  "ar": "تُرسل عمليات السحب عادة خلال دقائق. السحوبات الكبيرة أو الأولى تمر بمراجعة أمنية قصيرة. تابع الحالة من «السجل»؛ ويظهر رابط المعاملة على الشبكة فور الإرسال."},
     "fees": {"en": "Internal transfers and gifts are free. Swaps include a small margin in the rate. Withdrawal fees cover the network cost and are shown before you confirm. VIP tiers and reward vouchers reduce fees.",
              "ar": "التحويلات الداخلية والهدايا مجانية. يتضمن سعر التبديل هامشًا صغيرًا. رسوم السحب تغطي تكلفة الشبكة وتظهر قبل التأكيد. مستويات VIP وقسائم المكافآت تخفّض الرسوم."},

@@ -98,10 +98,13 @@ def redeem(user: dict, pos_id: str, amount=None) -> dict:
         raise AppError("not_found", 404)
     if r["term_days"] and r["ends_at"] and r["ends_at"] > db.now():
         raise AppError("earn_locked_term", until=r["ends_at"])
-    principal = D(r["principal"])
-    amt = principal if amount in (None, "") else min(principal, amount_in(amount, (catalog.asset(r["asset"]) or {}).get("precision", 8)))
     _accrue_one(r)
-    with db.tx():
+    with db.tx():  # read again inside the transaction: two requests at once must not both use the same principal
+        r = db.one("SELECT * FROM earn_positions WHERE id=? AND user_id=? AND status='active'", (pos_id, user["id"]))
+        if not r:
+            raise AppError("not_found", 404)
+        principal = D(r["principal"])
+        amt = principal if amount in (None, "") else min(principal, amount_in(amount, (catalog.asset(r["asset"]) or {}).get("precision", 8)))
         ledger.unlock(user["id"], r["asset"], amt, "earn_out", pos_id)
         left = principal - amt
         db.update("earn_positions", {"id": pos_id}, {"principal": s(left), "status": "active" if left > 0 else "redeemed"})

@@ -2,7 +2,7 @@
 from decimal import Decimal
 
 from aw import autoinvest, db, earn, ledger
-from conftest import fund
+from conftest import feature, fund
 
 
 def bal(uid, asset):
@@ -10,6 +10,7 @@ def bal(uid, asset):
 
 
 def test_earn_subscribe_accrue_redeem(api):
+    feature(earn=True)
     a = api(900)
     fund(900, "USDT", "1000")
     a.ok("post", "/api/security/pin", {"new_pin": "482917"})
@@ -33,6 +34,7 @@ def test_earn_subscribe_accrue_redeem(api):
 
 
 def test_earn_fixed_term_matures(api):
+    feature(earn=True)
     a = api(901)
     fund(901, "USDT", "100")
     a.ok("post", "/api/security/pin", {"new_pin": "482917"})

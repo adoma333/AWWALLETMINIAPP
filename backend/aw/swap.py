@@ -1,4 +1,4 @@
-"""Instant swap engine.
+"""Swap engine: instant from our own stock when the coins are really held, otherwise exchanged on-chain (realswap.py).
 
 The user gets a firm quote (valid `quote_ttl_sec`) priced from the aggregated oracle; the platform's spread is
 built into the rate (resolved by the fee engine: pair/role/VIP/promo/voucher aware). Execution is an atomic ledger
@@ -8,8 +8,8 @@ Profit = value in − value out at mid prices, recorded in `revenue` and shared 
 """
 from decimal import Decimal
 
-from . import catalog, db, events, fees, guard, ledger, prices, realswap, settings
-from .money import ZERO, AppError, D, amount_in, from_units, q_down, q_up, ref_id, s
+from . import catalog, db, events, fees, guard, ledger, prices, realswap, settings, treasury
+from .money import ZERO, AppError, D, amount_in, q_down, q_up, ref_id, s
 
 
 def _assets(frm: str, to: str):
@@ -39,8 +39,6 @@ def quote(user: dict, frm: str, to: str, amount=None, amount_out=None) -> dict:
     guard.feature("swap")
     a, b = _assets(frm, to)
     cfg = settings.get("swap")
-    if realswap.active(frm, to):
-        return _real_quote(user, frm, to, a, cfg, amount, amount_out)
     market, rate, spread, fee_pct, fq = _rates(user, frm, to)
     if amount_out not in (None, ""):
         want = amount_in(amount_out, b["precision"])
@@ -57,6 +55,8 @@ def quote(user: dict, frm: str, to: str, amount=None, amount_out=None) -> dict:
         raise AppError("amount_too_small", min_usd=cfg.get("min_usd", "1"))
     if usd_in > D(cfg.get("max_usd", "50000")):
         raise AppError("amount_too_large", max_usd=cfg.get("max_usd", "50000"))
+    if not _instant(frm, to, out):
+        return _real_quote(user, frm, to, amt, usd_in, spread, fq)
     profit = usd_in - out * prices.usd(to)
     qid = ref_id("Q", 12)
     ttl = int(cfg.get("quote_ttl_sec", 20))
@@ -73,24 +73,26 @@ def quote(user: dict, frm: str, to: str, amount=None, amount_out=None) -> dict:
     }
 
 
-def _real_quote(user: dict, frm: str, to: str, a: dict, cfg: dict, amount, amount_out) -> dict:
-    """Gram → Litecoin, exchanged on-chain: the price is the exchange's own, without any platform margin."""
-    if amount_out not in (None, ""):
-        amount = D(amount_out) * prices.usd(to) / prices.usd(frm) if prices.usd(frm) > 0 else None
-    amt = amount_in(amount, a["precision"])
-    usd_in = amt * prices.usd(frm)
-    if usd_in < D(cfg.get("min_usd", "1")):
-        raise AppError("amount_too_small", min_usd=cfg.get("min_usd", "1"))
-    if usd_in > D(cfg.get("max_usd", "50000")):
-        raise AppError("amount_too_large", max_usd=cfg.get("max_usd", "50000"))
-    p = realswap.price(amt)
+def _instant(frm: str, to: str, out: Decimal) -> bool:
+    """From our own stock, in the same second: only with coins that are really there on both sides."""
+    if not settings.get("swap").get("inventory_guard", True):
+        return True
+    return treasury.covered(frm) and treasury.spare(to) >= out and db.now() - int(treasury.state_get("holdings:updated", 0)) <= 3600
+
+
+def _real_quote(user: dict, frm: str, to: str, amt: Decimal, usd_in: Decimal, spread: Decimal, fq: dict) -> dict:
+    """Exchanged on-chain: the exchange's own live price, minus our spread."""
+    if not settings.get("swap").get("real", True) or not realswap.supported(frm, to):
+        raise AppError("liquidity_limited", asset=to)
+    p = realswap.price(frm, to, amt, spread)
     rate, qid, ttl = p["out"] / amt, ref_id("Q", 12), 45
     db.insert("quotes", {"id": qid, "user_id": user["id"], "from_asset": frm, "to_asset": to, "amount_in": s(amt),
-                         "amount_out": s(p["out"]), "rate": s(q_down(rate, 12)), "market_rate": s(q_down(rate, 12)), "spread_pct": "0",
-                         "fee": "0", "fee_asset": to, "profit_usd": "0", "expires_at": db.now() + ttl, "created_at": db.now()})
+                         "amount_out": s(p["out"]), "rate": s(q_down(rate, 12)), "market_rate": s(q_down(p["gross"] / amt, 12)), "spread_pct": s(spread),
+                         "fee": "0", "fee_asset": to, "profit_usd": "0", "expires_at": db.now() + ttl, "created_at": db.now(),
+                         "route": {"from": p["from_network"], "to": p["to_network"]}})
     return {"id": qid, "from": frm, "to": to, "amount_in": s(amt), "amount_out": s(p["out"]), "rate": s(q_down(rate, 12)),
-            "inverse": s(q_down(1 / rate, 12)), "fee": "0", "spread_pct": "0", "expires_in": ttl, "usd": s(usd_in.quantize(Decimal("0.01"))),
-            "vip": None, "promo": None, "voucher": None, "free": False, "sources": 1,
+            "inverse": s(q_down(1 / rate, 12)), "fee": "0", "spread_pct": s(spread.quantize(Decimal("0.0001"))), "expires_in": ttl,
+            "usd": s(usd_in.quantize(Decimal("0.01"))), "vip": fq["vip"], "promo": fq["promo"], "voucher": fq["voucher"], "free": False, "sources": 1,
             "real": True, "cost_usd": s(p["cost_usd"].quantize(Decimal("0.01"))), "minutes": p["minutes"]}
 
 
@@ -110,20 +112,14 @@ def _daily_usd(user_id: int) -> Decimal:
                (user_id, since, user_id))), ZERO)
 
 
-def _exposure_ok(asset: str, add: Decimal):
-    if asset in (settings.get("swap").get("backed_only") or []) and catalog.asset_network(asset, asset.lower()):
-        held = from_units(int(db.val("SELECT COALESCE(SUM(value),0) FROM btc_utxos WHERE network=? AND status='unspent'", (asset.lower(),), 0)), 8)
-        gifts = sum((D(g["remaining"]) for g in db.q("SELECT remaining FROM gifts WHERE status='active' AND asset=?", (asset,))), ZERO)
-        if ledger.liabilities().get(asset, ZERO) + gifts + add > held:
-            raise AppError("liquidity_limited", asset=asset)
-    caps = settings.get("swap").get("max_net_exposure_usd") or {}
-    cap = caps.get(asset)
+def _exposure_ok(frm: str, to: str, out: Decimal):
+    if not _instant(frm, to, out):
+        raise AppError("quote_expired")  # someone took the stock first: a new quote goes through the exchange
+    cap = (settings.get("swap").get("max_net_exposure_usd") or {}).get(to)
     if cap in (None, "", 0, "0"):
         return
-    holdings = D(db.val("SELECT value FROM scan_state WHERE key=?", (f"holdings:{asset}",), "0"))
-    owed = ledger.liabilities().get(asset, ZERO) + add
-    if (owed - holdings) * prices.usd(asset) > D(cap):
-        raise AppError("liquidity_limited", asset=asset)
+    if (out - treasury.spare(to)) * prices.usd(to) > D(cap):
+        raise AppError("liquidity_limited", asset=to)
 
 
 def execute(user: dict, quote_id: str, idem: str | None = None) -> dict:
@@ -143,11 +139,12 @@ def execute(user: dict, quote_id: str, idem: str | None = None) -> dict:
         raise AppError("quote_expired")
     frm, to = q["from_asset"], q["to_asset"]
     amt_in, amt_out = D(q["amount_in"]), D(q["amount_out"])
-    if realswap.active(frm, to):
+    if q["route"]:
         usd_in = amt_in * prices.usd(frm)
         if _daily_usd(user["id"]) + usd_in > D(settings.get("swap").get("daily_user_usd", "200000")):
             raise AppError("limit_daily")
-        return realswap.start(user, q, usd_in, idem)
+        v = _rates(user, frm, to)[4].get("voucher")
+        return realswap.start(user, q, usd_in, idem, v["id"] if v else None)
     # re-check the market: refuse if it moved against the platform by more than half the spread
     market_now, _, _, _, fq = _rates(user, frm, to)
     tolerance = max(D(q["spread_pct"]) / 2, Decimal("0.05")) / 100
@@ -157,12 +154,12 @@ def execute(user: dict, quote_id: str, idem: str | None = None) -> dict:
     usd_in = amt_in * prices.usd(frm)
     if _daily_usd(user["id"]) + usd_in > D(cfg.get("daily_user_usd", "200000")):
         raise AppError("limit_daily")
-    if cfg.get("inventory_guard"):
-        _exposure_ok(to, amt_out)
     with db.tx():
         seen = guard.idem_seen(user["id"], idem)
         if seen:
             return seen
+        if cfg.get("inventory_guard", True):
+            _exposure_ok(frm, to, amt_out)
         n = db.x("UPDATE quotes SET used=1 WHERE id=? AND used=0", (quote_id,)).rowcount
         if n != 1:
             raise AppError("quote_used")

@@ -41,9 +41,32 @@ def fresh_db(monkeypatch):
     keys.save_mnemonic(TEST_MNEMONIC)
     catalog.seed()
     set_prices()
+    hold()
+    from aw import netcost as _nc
+
+    _nc._TRIED.clear()
+    monkeypatch.setattr(_nc, "_live", lambda net, an, to: None)  # no network in tests: the cautious fixed figures
     sent = []
     monkeypatch.setattr(tg, "call", lambda method, payload=None, timeout=15: sent.append((method, payload)) or {"ok": True, "result": {"id": "prep1", "username": "aw_test_bot"}})
     yield sent
+
+
+def hold(amount: str = "1000000000", **per_asset):
+    """What the hot wallets hold (all coins, or exactly the ones named)."""
+    from aw.chains.base import state_set
+
+    db.x("DELETE FROM scan_state WHERE key LIKE 'holdings:%'")
+    for a in db.q("SELECT id FROM assets"):
+        state_set(f"holdings:{a['id']}", "0" if per_asset else amount)
+    for a, v in per_asset.items():
+        net, _, asset = a.rpartition("_")
+        state_set(f"holdings:{net}:{asset}", v)
+        state_set(f"holdings:{asset}", v)
+    state_set("holdings:updated", db.now())
+
+
+def feature(**on):
+    settings.put("general", {"features": on})
 
 
 def set_prices(overrides: dict | None = None):

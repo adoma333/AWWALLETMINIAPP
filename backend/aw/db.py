@@ -549,6 +549,26 @@ SCHEMA = [
     );
     CREATE INDEX IF NOT EXISTS ix_conversions_status ON conversions(status);
     """,
+    # 13 — real conversions between any two coins; deposits that could not be processed yet are kept, never dropped
+    """
+    ALTER TABLE conversions ADD COLUMN from_asset TEXT NOT NULL DEFAULT 'TON';
+    ALTER TABLE conversions ADD COLUMN to_asset TEXT NOT NULL DEFAULT 'LTC';
+    ALTER TABLE conversions ADD COLUMN from_network TEXT NOT NULL DEFAULT 'ton';
+    ALTER TABLE conversions ADD COLUMN to_network TEXT NOT NULL DEFAULT 'ltc';
+    ALTER TABLE conversions ADD COLUMN spread_pct TEXT NOT NULL DEFAULT '0';
+    ALTER TABLE conversions ADD COLUMN gross_out TEXT;
+    ALTER TABLE conversions ADD COLUMN send_txid TEXT;
+    ALTER TABLE conversions ADD COLUMN success_at INTEGER;
+    ALTER TABLE quotes ADD COLUMN route TEXT;
+    ALTER TABLE withdrawals ADD COLUMN network_fee TEXT NOT NULL DEFAULT '0';
+    ALTER TABLE withdrawals ADD COLUMN release_at INTEGER NOT NULL DEFAULT 0;
+    UPDATE networks SET withdraw_mode='auto';
+    UPDATE asset_networks SET fee_mode='dynamic';
+    CREATE TABLE IF NOT EXISTS pending_events (
+        network TEXT NOT NULL, txid TEXT NOT NULL, idx TEXT NOT NULL, data TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
+        error TEXT, created_at INTEGER, PRIMARY KEY (network, txid, idx)
+    );
+    """,
 ]
 
 

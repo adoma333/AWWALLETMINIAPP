@@ -22,9 +22,11 @@ DEFAULTS: dict = {
         "languages": ["en", "ar", "ru", "tr", "fa", "fr", "es", "pt", "de", "id", "hi", "zh", "uk", "uz"],
         "display_currencies": ["USD", "EUR", "RUB", "TRY", "SAR", "AED", "EGP", "DZD", "MAD", "IQD", "INR", "IDR", "UAH", "BRL"],
         "features": {
-            "deposit": True, "withdraw": True, "transfer": True, "swap": True, "gifts": True, "p2p": True,
-            "ai": True, "referral": True, "rewards": True, "ton_connect": True, "kyc": True,
-            "earn": True, "autoinvest": True, "pay_requests": True,
+            "deposit": True, "withdraw": True, "transfer": True, "swap": True, "gifts": True, "p2p": False,
+            "ai": True, "referral": True, "rewards": True, "ton_connect": True,
+            "kyc": False,        # shown together with P2P
+            "autoinvest": True, "pay_requests": True,
+            "earn": False,       # interest needs a real source of income first
         },
         # home-screen trust badges (fully editable: text per language, icon key, colour)
         "badges": [],    # optional home badges: [{key, enabled, icon, text{en, ar, …}}] — managed in the admin panel
@@ -38,9 +40,15 @@ DEFAULTS: dict = {
             "1": {"withdraw_daily": 20000, "withdraw_single": 10000, "transfer_daily": 50000, "p2p_daily": 10000},
             "2": {"withdraw_daily": 250000, "withdraw_single": 100000, "transfer_daily": 500000, "p2p_daily": 100000},
         },
-        "auto_approve_usd": 300,          # auto withdrawals up to this value (when network mode is auto)
-        "first_withdraw_review": True,    # a user's first withdrawal always goes to manual review
-        "new_address_review_usd": 1000,   # first withdrawal to a new address above this → review
+        # nobody approves withdrawals by hand: what looks risky waits by itself (the owner of the account is told and can
+        # cancel) and then leaves. Minutes of waiting; the longest one that applies counts.
+        "holds": {
+            "first_withdrawal_usd": 100, "first_withdrawal_min": 10,
+            "large_usd": [[1000, 15], [5000, 60], [20000, 360]],
+            "new_address_usd": 1000, "new_address_min": 60,
+            "fast_in_out_usd": 200, "fast_in_out_min": 60,
+            "risk_min": 720,
+        },
         "daily_auto_cap_usd": 20000,      # platform-wide auto-withdrawal cap per day (circuit breaker)
         "require_phone_for_withdraw": False,
         "require_phone_for_p2p": True,
@@ -96,10 +104,18 @@ DEFAULTS: dict = {
         "sources": ["binance", "okx", "bybit", "kucoin", "coingecko"],
         "refresh_sec": 15,                    # live price refresh (the slow aggregator source is polled every 2 min)
         "price_mode": "best_for_platform",    # median | best_for_platform | best_for_user
-        "inventory_guard": True,              # block swaps that would exceed hot-wallet inventory
-        "real_ton_ltc": True,                 # Gram → Litecoin is really exchanged on-chain (realswap.py), not only in the ledger
-        "backed_only": ["LTC"],               # coins never sold from the ledger beyond what the hot wallet really holds
+        "inventory_guard": True,              # instant swaps only with coins the hot wallet really holds
+        "real": True,                         # what we do not hold is really exchanged on-chain (realswap.py)
         "max_net_exposure_usd": {},           # {asset: usd} optional caps
+    },
+    # what a withdrawal costs: the live network cost (+ margin against price jumps) + the platform's share
+    "withdraw_fee": {
+        "pct": "0.5", "min_usd": "0.30", "max_usd": "25",
+        "tiers": [[1000, "0.4"], [10000, "0.25"], [50000, "0.15"]],   # from this many USD on → this %
+        "cost_margin_pct": "10",
+        "owner_free": True,           # the owners' own accounts pay the network cost only
+        "auto_minimums": True,        # smallest deposit/withdrawal follow the live network cost
+        "min_withdraw_usd": "1",
     },
     "transfers": {
         "fee_pct": "0", "fee_fixed_usd": "0",
