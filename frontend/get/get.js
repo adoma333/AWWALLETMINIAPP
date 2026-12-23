@@ -52,8 +52,8 @@ function cards(t) {
     { id: 'android', icon: 'android', title: t.android, sub: f.android ? `${t.apk} · ${mb(f.android.size)}` : t.soon, href: f.android?.url },
     { id: 'iphone', icon: 'apple', title: t.iphone, sub: t.add_home, action: 'ios' },
     { id: 'windows', icon: 'windows', title: t.windows, sub: f.windows ? `${t.win64} · ${mb(f.windows.size)}` : t.soon, href: f.windows?.url, note: t.win_note },
-    { id: 'mac', icon: 'apple', title: `${t.mac}`, sub: f.mac_arm ? `${t.apple_silicon} · ${mb(f.mac_arm.size)}` : t.soon, href: f.mac_arm?.url, note: t.mac_note,
-      alt: f.mac_x64 ? { label: `${t.intel} · ${mb(f.mac_x64.size)}`, href: f.mac_x64.url } : null },
+    { id: 'mac', icon: 'apple', title: `${t.mac}`, sub: f.mac_arm ? `${t.apple_silicon} · ${mb(f.mac_arm.size)}` : f.mac_x64 ? mb(f.mac_x64.size) : t.soon, href: (f.mac_arm || f.mac_x64)?.url, note: t.mac_note,
+      alt: f.mac_arm && f.mac_x64 ? { label: `${t.intel} · ${mb(f.mac_x64.size)}`, href: f.mac_x64.url } : null },
     { id: 'telegram', icon: 'telegram', title: t.telegram, sub: t.mini_app, href: tgUrl },
     { id: 'web', icon: 'web', title: t.web, sub: t.any_browser, href: '/' },
   ];

@@ -47,7 +47,10 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { api: [29, 34] }
+      matrix:
+        include:
+          - { api: 29, target: google_apis }
+          - { api: 34, target: default }  # plain Android: Google's services restart themselves after boot here and take other apps down
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -57,7 +60,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true
@@ -112,15 +115,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: app-mac, path: apps/desktop/out/zohra-wallet-mac-*.dmg, retention-days: 7 }
 
-  mac-test:
+  mac-test-intel:
     needs: mac
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, arch: arm64 }
-          - { os: macos-15-intel, arch: x64 }
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -131,17 +128,41 @@ jobs:
       - name: Copy it out of the image like a person and use it
         run: |
           (cd apps/desktop && ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
-          hdiutil attach -nobrowse -mountpoint /tmp/z "dmg/zohra-wallet-mac-${{ matrix.arch }}.dmg"
+          hdiutil attach -nobrowse -mountpoint /tmp/z "dmg/zohra-wallet-mac-x64.dmg"
           cp -R "/tmp/z/Zohra Wallet.app" /Applications/ && hdiutil detach /tmp/z
           codesign --verify --deep --strict "/Applications/Zohra Wallet.app" && echo "signature is intact"
           file "/Applications/Zohra Wallet.app/Contents/MacOS/Zohra Wallet"
           node apps/test/desktop.mjs "/Applications/Zohra Wallet.app/Contents/MacOS/Zohra Wallet" "$(tr -d '[:space:]' < apps/server.txt)" shots
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-mac-${{ matrix.arch }}", path: shots, retention-days: 14 }
+        with: { name: "shots-mac-x64", path: shots, retention-days: 14 }
+
+  mac-test-arm:
+    needs: mac
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: app-mac, path: dmg }
+      - name: Copy it out of the image like a person and use it
+        run: |
+          (cd apps/desktop && ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
+          hdiutil attach -nobrowse -mountpoint /tmp/z "dmg/zohra-wallet-mac-arm64.dmg"
+          cp -R "/tmp/z/Zohra Wallet.app" /Applications/ && hdiutil detach /tmp/z
+          codesign --verify --deep --strict "/Applications/Zohra Wallet.app" && echo "signature is intact"
+          file "/Applications/Zohra Wallet.app/Contents/MacOS/Zohra Wallet"
+          node apps/test/desktop.mjs "/Applications/Zohra Wallet.app/Contents/MacOS/Zohra Wallet" "$(tr -d '[:space:]' < apps/server.txt)" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-mac-arm64", path: shots, retention-days: 14 }
 
   release:
-    needs: [android-test, windows, mac-test]
+    needs: [android-test, windows, mac-test-intel, mac-test-arm]
+    # when GitHub has no free Apple Silicon machine, that one file is left out (the Intel one also runs there), never published untested
+    if: ${{ !cancelled() && needs.android-test.result == 'success' && needs.windows.result == 'success' && needs.mac-test-intel.result == 'success' && needs.mac-test-arm.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -151,6 +172,7 @@ jobs:
       - name: Release for the server to fetch (an existing version is never changed)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          if [ "${{ needs.mac-test-arm.result }}" != success ]; then echo "::warning::Apple Silicon was not tested, its file is left out"; rm -f files/zohra-wallet-mac-arm64.dmg; fi
           T="apps-v$(tr -d '[:space:]' < apps/VERSION)"
           (cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           if gh release view "$T" >/dev/null 2>&1; then echo "$T exists already; raise apps/VERSION to publish"; exit 0; fi
