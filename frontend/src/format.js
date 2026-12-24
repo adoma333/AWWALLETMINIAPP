@@ -93,3 +93,15 @@ export function mmss(sec) {
   const s = Math.max(0, Math.floor(sec));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
+
+/** "3 min", "10 sec", "30 days" in the user's own language. */
+export function unit(n, u, style = 'short') {
+  return new Intl.NumberFormat(LOCALE, { style: 'unit', unit: u, unitDisplay: style }).format(n);
+}
+/** Arrival times are stored as "~10 sec" / "~1 min" / "10-30 min": the unit is written in the user's language. */
+export function eta(v) {
+  const m = String(v || '').match(/^\s*(~?)\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*(sec|min|h|hour)\w*\s*$/i);
+  if (!m) return v || '';
+  const u = { sec: 'second', min: 'minute', h: 'hour', hour: 'hour' }[m[4].toLowerCase()];
+  return `${m[1] ? '≈ ' : ''}${m[3] ? `${m[2]}–` : ''}${unit(Number(m[3] || m[2]), u)}`;
+}

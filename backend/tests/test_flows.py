@@ -735,3 +735,15 @@ def test_admin_check_tx_credits_the_owner_without_the_user(api, monkeypatch):
     assert deposits.check_tx("bsc", h)["status"] == "credited" and bal(121, "USDT") == Decimal("20")  # never twice
     with pytest.raises(AppError):
         deposits.check_tx("bsc", "not-a-hash")
+
+
+def test_reward_message_has_no_internal_names_and_speaks_the_users_language(api):
+    from aw import rewards
+
+    spec = {"kind": "fee_free", "kinds": ["withdraw", "swap", "p2p_taker"], "uses": 1, "days": 30}
+    assert rewards._title(spec) == "no fee on 1 × withdrawal or swap"
+    assert rewards._title(spec, "fr") == "sans frais × 1 (retrait ou échange)"
+    assert "سحب أو تبديل" in rewards._title(spec, "ar")
+    a = api(5, lang="ar")
+    rewards.grant(5, spec, "test")
+    assert "سحب أو تبديل" in a.ok("get", "/api/notifications")["items"][0]["title"]

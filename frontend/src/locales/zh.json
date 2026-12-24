@@ -1120,5 +1120,8 @@
   "service_fee": "服务费",
   "hold_title": "安全等待",
   "hold_sub": "时间一到会自动发出。不是你本人操作？请立即取消。",
-  "err_swap_minimum": "{asset} 目前至少需要 ${min}。请尝试更大的金额。"
+  "err_swap_minimum": "{asset} 目前至少需要 ${min}。请尝试更大的金额。",
+  "at_least": "至少 {amount}",
+  "memo_exchange_warn": "要转到交易所？请复制它显示的 Memo，否则资金可能丢失。",
+  "err_answer_lost": "在收到结果之前连接中断。重试前请先查看交易记录。"
 }

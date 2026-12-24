@@ -7,15 +7,23 @@ from datetime import date, datetime, timedelta, timezone
 
 from . import db, events, settings
 from .money import AppError
-from .notify import notify
+from .notify import notify, user_lang
+
+
+_KIND = {
+    "en": {"withdraw": "withdrawal", "swap": "swap", "transfer": "transfer", "gift": "gift", "free": "no fee on {n} × {kinds}", "off": "{v}% off the fee on {n} × {kinds}", "or": " or "},
+    "ar": {"withdraw": "سحب", "swap": "تبديل", "transfer": "تحويل", "gift": "هدية", "free": "بلا رسوم × {n} ({kinds})", "off": "خصم {v}% من الرسوم × {n} ({kinds})", "or": " أو "},
+    "fr": {"withdraw": "retrait", "swap": "échange", "transfer": "transfert", "gift": "cadeau", "free": "sans frais × {n} ({kinds})", "off": "{v} % de réduction sur les frais × {n} ({kinds})", "or": " ou "},
+}
 
 
 def _title(spec: dict, lang: str = "en") -> str:
-    kinds = ", ".join(spec.get("kinds") or [])
-    if spec.get("kind") == "fee_free":
-        return f"{spec.get('uses', 1)}× fee-free ({kinds})"
-    if spec.get("kind") == "fee_discount":
-        return f"{spec.get('uses', 1)}× {spec.get('value', '0')}% off fees ({kinds})"
+    """What the reward gives, in words (never the internal names of the fee kinds)."""
+    w = _KIND.get(lang) or _KIND["en"]
+    kinds = [k for k in spec.get("kinds") or [] if k in w]  # P2P is closed for now, so it is not promised
+    text = w["or"].join(w[k] for k in kinds)
+    if spec.get("kind") in ("fee_free", "fee_discount"):
+        return w["free" if spec["kind"] == "fee_free" else "off"].format(n=spec.get("uses", 1), v=spec.get("value", "0"), kinds=text)
     return spec.get("kind", "reward")
 
 
@@ -28,7 +36,7 @@ def grant(user_id: int, spec: dict, source: str, silent: bool = False) -> int | 
         "uses_left": int(spec.get("uses") or 1), "source": source, "expires_at": db.now() + days * 86400, "created_at": db.now(),
     })
     if not silent:
-        notify(user_id, "reward", path="/rewards", title=_title(spec))
+        notify(user_id, "reward", path="/rewards", title=_title(spec, user_lang(user_id)))
     return vid
 
 

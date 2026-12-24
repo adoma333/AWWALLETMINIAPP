@@ -1120,5 +1120,8 @@
   "service_fee": "Service fee",
   "hold_title": "Security hold",
   "hold_sub": "It leaves by itself when the time is up. Not you? Cancel it now.",
-  "err_swap_minimum": "For {asset} the exchange currently needs at least ${min}. Try a larger amount."
+  "err_swap_minimum": "For {asset} the exchange currently needs at least ${min}. Try a larger amount.",
+  "at_least": "At least {amount}",
+  "memo_exchange_warn": "Sending to an exchange? Copy the memo it shows you, otherwise the money can be lost.",
+  "err_answer_lost": "The connection dropped before the answer arrived. Look in Activity before you try again."
 }

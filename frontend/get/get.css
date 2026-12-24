@@ -174,11 +174,19 @@ h2 { font-weight: 700; font-size: clamp(30px, 4vw, 46px); line-height: 1.08; mar
 @media (max-width: 600px) {
   .top .btn.grad { padding: 9px 12px; } .top .btn.grad svg + .bt { display: none; } select { max-width: 112px; padding: 8px 10px; }
   .word span { display: none; }
-  .bentos { grid-template-columns: 1fr; } .bento.w2 { grid-column: auto; } .bento.wide, .bento.w2 { grid-column: span 2; }
+  .bentos { grid-template-columns: 1fr; } .bento, .bento.wide, .bento.w2, .bento.full { grid-column: 1 / -1; }
 .bento.full { grid-column: auto; padding-inline-end: 26px; padding-top: 370px; }
   .bento.wide .bento-shot, .bento.full .bento-shot { width: 155px; top: 22px; inset-inline-end: 50%; transform: translateX(50%) rotate(3deg); }
   [dir='rtl'] .bento.wide .bento-shot, [dir='rtl'] .bento.full .bento-shot { transform: translateX(-50%) rotate(3deg); }
   .phones { height: 600px; transform: scale(.7); margin-bottom: -180px; }
   .p2 { left: -12%; } .p3 { right: -12%; } .c1 { left: -14%; } .c2 { right: -14%; }
   .sec { padding-top: 70px; } .stats { gap: 22px; } .sec-shot { margin-inline-start: 60px; width: 220px; } .ring { width: 170px; height: 170px; }
+}
+
+/* phones: one card under the other, the picture above its own text */
+@media (max-width: 960px) {
+  #features .bentos { grid-template-columns: minmax(0, 1fr); }
+  #features .bento, #features .bento.wide, #features .bento.w2, #features .bento.full { grid-column: 1 / -1; min-height: 0; padding: 24px; }
+  #features .bento:has(.bento-shot) { padding-top: 330px; }
+  #features .bento .bento-shot { width: 150px; top: 20px; inset-inline-end: auto; left: 50%; right: auto; opacity: 1; transform: translateX(-50%); }
 }

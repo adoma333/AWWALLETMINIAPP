@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import Icon, { CoinIcon, NetIcon } from '../components/Icon';
 import { AmountInput, Btn, Empty, HeadBtn, Input, Li, Page, QR, SearchBox, Sheet, Skeleton, useCopy } from '../components/ui';
-import { amt, fiat } from '../format';
+import { amt, eta, fiat } from '../format';
 import { errText, useI18n } from '../i18n';
 import { go } from '../router';
 import { useApp } from '../store';
@@ -90,7 +90,7 @@ function Receive({ asset, initialNet }) {
       </div>
       {info && (
         <div className="note"><Icon name="info" size={16} />
-          <span>{t('receive_note', { min: `${info.min_deposit || '0'} ${asset}`, eta: info.eta || n?.eta || '', n: info.confirmations })}</span>
+          <span>{t('receive_note', { min: `${info.min_deposit || '0'} ${asset}`, eta: eta(info.eta || n?.eta), n: info.confirmations })}</span>
         </div>
       )}
       {evm && <div className="note"><Icon name="layers" size={16} /><span>{t('same_address_evm', { list: evm.slice(0, 6).join(' · ') + (evm.length > 6 ? ` +${evm.length - 6}` : '') })}</span></div>}
