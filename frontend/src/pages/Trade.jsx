@@ -5,6 +5,7 @@ import Success from '../components/Success';
 import { useConfirm, withConfirm } from '../components/Confirm';
 import { AssetPicker, Btn, Countdown, Empty, HeadBtn, Li, Page, Pill, Ring, RootHead, Segmented, SkeletonList, Spark, Switch } from '../components/ui';
 import { amt, fiat, fiatCompact, num, pct, priceFmt } from '../format';
+import { amountText } from '../util';
 import { errText, useI18n } from '../i18n';
 import { go } from '../router';
 import { useApp } from '../store';
@@ -165,7 +166,7 @@ function SwapBox({ query }) {
             <button type="button" onClick={() => { haptic.select(); setAmount(String(fa?.available || '0')); }}>{t('balance')} {amt(fa?.available || 0, fa?.display)} · <b className="em">{t('max')}</b></button></div>
           <div className="row between g8" style={{ marginTop: 6 }}>
             <input className={`amt-in ${over ? 'bad' : ''}`} inputMode="decimal" placeholder="0" value={amount} dir="ltr"
-              onChange={(e) => setAmount(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))} />
+              onChange={(e) => setAmount(amountText(e.target.value))} />
             <button type="button" className="coin-chip" onClick={() => setPick('from')}><CoinIcon asset={from} size={24} />{from}<Icon name="dd" size={16} /></button>
           </div>
           <div className="dim" style={{ fontSize: 13, marginTop: 2 }} dir="ltr">≈ {fiat(Number(amount || 0) * Number(fa?.usd || 0))}</div>

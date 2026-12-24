@@ -9,7 +9,7 @@ import { errText, useI18n } from '../i18n';
 import { go } from '../router';
 import { useApp } from '../store';
 import { haptic, readClipboard, scanQr } from '../telegram';
-import { detectFamily, parseScan } from '../util';
+import { amountText, detectFamily, parseScan } from '../util';
 import { Addr } from './Deposit';
 
 /** Design sheet 02.8 — Withdraw: network detected from the address, first-time and scam-list checks, voucher fee, clear totals. */
@@ -132,7 +132,7 @@ export default function Withdraw({ query }) {
             <button type="button" className="em b" style={{ fontSize: 13 }} onClick={() => setAmount(String(avail))}>{t('max')}</button></div>
           <div className="row between" style={{ marginTop: 4 }}>
             <input className={`mid ${over ? 'bad' : ''}`} style={{ background: 'none', border: 0, fontSize: 32, width: '100%', color: over ? 'var(--bad)' : 'var(--bone)' }}
-              inputMode="decimal" placeholder="0.00" dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))} />
+              inputMode="decimal" placeholder="0.00" dir="ltr" value={amount} onChange={(e) => setAmount(amountText(e.target.value))} />
             <span className="dim disp" style={{ fontSize: 16 }}>{asset}</span>
           </div>
           <span className="dim small" dir="ltr">≈ {fiat(Number(amount || 0) * Number(a?.usd || 0))}{net ? ` · min ${net.min_withdraw}` : ''}</span>

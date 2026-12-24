@@ -39,9 +39,16 @@ def _internal_owner(fam: str, addr: str, memo: str | None) -> int | None:
     return r["user_id"] if r else None
 
 
+# Nobody holds a key for these: whatever arrives there is lost. (EVM: also zero and the small system addresses.)
+BURN = {"0x000000000000000000000000000000000000dead", "0xdead000000000000000042069420694206942069", "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb", "11111111111111111111111111111111", "1nc1nerator11111111111111111111111111111111"}
+
+
 def screen(fam: str, addr: str):
     """Refuse addresses on the blocklist and token contract addresses (coins sent to a contract are usually lost)."""
     low = addr.lower() if fam == "evm" else addr
+    if (fam == "evm" and int(low, 16) <= 0xFFFF) or low in BURN:
+        raise AppError("address_is_contract")
     blocked = {str(x).strip().lower() if fam == "evm" else str(x).strip() for x in settings.get("security").get("blocked_addresses") or []}
     if low in blocked:
         raise AppError("address_blocked")
@@ -61,6 +68,7 @@ def preview(user: dict, asset: str, network: str, address: str, amount, memo: st
     addr = addresses.normalize(fam, address)
     prec = min(a["precision"], an["decimals"])
     amt = amount_in(amount, prec)
+    prices.value_usd(asset, amt)  # no price, no limits: refused
     screen(fam, addr)
     internal_uid = _internal_owner(fam, addr, memo)
     if internal_uid == user["id"]:
@@ -118,6 +126,9 @@ def request(user: dict, asset: str, network: str, address: str, amount, memo: st
             bio: str | None = None, idem: str | None = None) -> dict:
     guard.feature("withdraw")
     users.ensure_active(user)
+    seen = guard.idem_seen(user["id"], idem)
+    if seen:
+        return seen  # the same request again after a lost answer: it already happened, limits must not say otherwise
     now = db.now()
     if (user.get("security_hold_until") or 0) > now:
         raise AppError("security_hold", until=user["security_hold_until"])
@@ -279,6 +290,9 @@ def process_approved(limit: int = 20) -> int:
         if w["attempts"] and now - (w["updated_at"] or 0) < min(30 * 2 ** w["attempts"], 900):
             continue
         amount = D(w["amount"])
+        if prices.usd(w["asset"]) <= 0:
+            _wait(w, "waiting_price", f"Withdrawal {w['id']} waits: {w['asset']} has no price, so the daily safety cap cannot be checked.")
+            continue
         if not treasury.covered(w["asset"]):
             missing = max(ZERO, -treasury.spare(w["asset"]))
             _wait(w, "waiting_reserve", f"Withdrawal {w['id']} waits: users own {s(missing)} {w['asset']} more than the wallets hold. "

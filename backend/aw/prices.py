@@ -275,6 +275,13 @@ def to_usd(asset: str, amount) -> Decimal:
     return D(amount) * usd(asset)
 
 
+def value_usd(asset: str, amount) -> Decimal:
+    """USD value for limits, holds and fees. Without a price these checks would all see zero, so the request is refused instead."""
+    if usd(asset) <= 0:
+        raise AppError("price_unavailable", asset=asset)
+    return to_usd(asset, amount)
+
+
 def snapshot() -> dict:
     """Public live ticker: {asset: [usd, change24h]} plus the time of the newest price."""
     rows = db.q("SELECT p.asset, p.usd, p.change24h, p.updated_at FROM prices p JOIN assets a ON a.id=p.asset WHERE a.enabled=1")

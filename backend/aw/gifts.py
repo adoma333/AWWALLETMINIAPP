@@ -36,6 +36,9 @@ def create(sender: dict, asset: str, amount, lock: str = "open", recipient_id: i
            idem: str | None = None) -> dict:
     guard.feature("gifts")
     users.ensure_active(sender)
+    seen = guard.idem_seen(sender["id"], idem)
+    if seen:
+        return seen  # the same request again after a lost answer: it already happened, limits must not say otherwise
     cfg = settings.get("gifts")
     a = catalog.asset(asset)
     if not a or not a["enabled"] or not a["transfer_enabled"]:
@@ -68,7 +71,7 @@ def create(sender: dict, asset: str, amount, lock: str = "open", recipient_id: i
     if lock == "password":
         if not password or len(password) < 4:
             raise AppError("password_required")
-    usd = prices.to_usd(asset, amt)
+    usd = prices.value_usd(asset, amt)
     if usd and usd < D(cfg.get("min_usd", "0.1")) * shares:
         raise AppError("amount_too_small")
     if q_down(amt / shares, a["precision"]) <= 0:

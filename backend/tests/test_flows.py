@@ -221,7 +221,7 @@ def test_withdrawal_review_auto_send_confirm(api, monkeypatch):
     a = api(190)
     fund(190, "USDT", "500")
     a.ok("post", "/api/security/pin", {"new_pin": "482917"})
-    dest = "0x000000000000000000000000000000000000dEaD"
+    dest = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
     pv = a.ok("post", "/api/withdraw/preview", {"asset": "USDT", "network": "bsc", "address": dest, "amount": "100"})
     assert pv["fee"] == "0.055" == pv["network_fee"] and pv["service_fee"] == "0" and pv["voucher"]  # welcome voucher: only the network is paid
     w = a.ok("post", "/api/withdraw", {"asset": "USDT", "network": "bsc", "address": dest, "amount": "100", "pin": "482917"})

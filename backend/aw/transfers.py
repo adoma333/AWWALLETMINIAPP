@@ -16,7 +16,7 @@ def preview(sender: dict, recipient_query: str | int, asset: str, amount) -> dic
         raise AppError("self_transfer")
     fq = fees.quote("transfer", sender, asset, amt)
     fee = fq["fee"] or 0
-    usd = prices.to_usd(asset, amt)
+    usd = prices.value_usd(asset, amt)
     cfg = settings.get("transfers")
     from decimal import Decimal
 
@@ -31,6 +31,9 @@ def send(sender: dict, recipient_query, asset: str, amount, note: str | None = N
          pin: str | None = None, bio: str | None = None) -> dict:
     guard.feature("transfer")
     users.ensure_active(sender)
+    seen = guard.idem_seen(sender["id"], idem)
+    if seen:
+        return seen  # the same request again after a lost answer: it already happened, limits must not say otherwise
     p = preview(sender, recipient_query, asset, amount)
     rcpt = p["_rcpt"]
     if rcpt["status"] == "banned":

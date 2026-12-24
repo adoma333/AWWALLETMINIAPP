@@ -11,7 +11,7 @@ from aw.chains.base import ChainError, Maybe, NotSent, cursors, state_get
 from aw.money import AppError
 from conftest import feature, fund, hold
 
-DEST = "0x000000000000000000000000000000000000dEaD"
+DEST = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 
 
 def _pin(a):

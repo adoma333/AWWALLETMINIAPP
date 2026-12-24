@@ -4,6 +4,7 @@ import Icon, { CoinIcon, NetIcon } from '../components/Icon';
 import TxRow from '../components/TxRow';
 import { AreaChart, Btn, Empty, HeadBtn, Input, Page, Pill, Segmented, Sheet, Skeleton, Switch } from '../components/ui';
 import { amt, fiat, fiatCompact, pct, priceFmt } from '../format';
+import { amountText } from '../util';
 import { errText, useI18n } from '../i18n';
 import { go } from '../router';
 import { useApp } from '../store';
@@ -121,7 +122,7 @@ function AlertSheet({ open, onClose, asset, price, alerts, onChange, onError }) 
           <button key={p} type="button" className="chip s2" onClick={() => setTarget(String(Number((price * (1 + p / 100)).toPrecision(4))))}>{p > 0 ? '+' : ''}{p}%</button>
         ))}
       </div>
-      <Input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))} dir="ltr"
+      <Input inputMode="decimal" value={target} onChange={(e) => setTarget(amountText(e.target.value))} dir="ltr"
         icon="dollar" placeholder="0.00" right={<Pill tone={op === 'above' ? 'g' : 'r'}>{t(op === 'above' ? 'alert_when_above' : 'alert_when_below')}</Pill>} />
       <div className="list"><div className="li sm"><span className="grow">{t('alert_repeat')}</span><Switch on={repeat} onChange={setRepeat} /></div></div>
       <Btn w disabled={!(n > 0)} onClick={async () => {

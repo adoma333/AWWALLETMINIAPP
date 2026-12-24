@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { amt, fiat } from '../format';
+import { amountText } from '../util';
 import { useI18n } from '../i18n';
 import { back } from '../router';
 import { copyText, haptic } from '../telegram';
@@ -451,7 +452,7 @@ export function AmountView({ value, over }) {
 export function AmountInput({ value, onChange, asset, max, usdPrice, display = 6, autoFocus }) {
   const { t } = useI18n();
   const clean = (v) => {
-    let s = String(v).replace(',', '.').replace(/[^\d.]/g, '');
+    let s = amountText(v);
     const i = s.indexOf('.');
     if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '');
     return s.slice(0, 24);

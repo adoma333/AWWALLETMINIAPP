@@ -10,7 +10,7 @@ import { errText, useI18n } from '../i18n';
 import { go, match } from '../router';
 import { useApp } from '../store';
 import { haptic, scanQr, shareUrl } from '../telegram';
-import { parseScan } from '../util';
+import { amountText, parseScan } from '../util';
 
 export default function Pay({ path, query }) {
   let m;
@@ -208,7 +208,7 @@ function RequestView({ code }) {
       </div>
       {!r.mine && !closed && !r.amount && (
         <div className="input"><CoinIcon asset={r.asset} size={22} /><input autoFocus inputMode="decimal" placeholder="0.00" value={amount} dir="ltr"
-          onChange={(e) => setAmount(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))} /><span className="dim">{r.asset}</span></div>
+          onChange={(e) => setAmount(amountText(e.target.value))} /><span className="dim">{r.asset}</span></div>
       )}
       {!r.mine && !closed && <div className="note"><Icon name="shieldok" size={15} className="ok" /><span>{t('request_pay_note', { name: r.to?.name })}</span></div>}
       {r.mine && !closed && <div className="col center"><QR value={r.link} size={196} logo={<ZMark size={36} />} /></div>}
@@ -255,7 +255,7 @@ function SplitNew({ query }) {
           style={{ background: 'none', border: 0, color: 'var(--ash)', fontSize: 13.5, textAlign: 'center' }} />
         <div className="row center g8">
           <input className="amt-in" style={{ textAlign: 'center', width: 180 }} inputMode="decimal" placeholder="0.00" value={total} dir="ltr"
-            onChange={(e) => setTotal(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))} />
+            onChange={(e) => setTotal(amountText(e.target.value))} />
           <button type="button" className="coin-chip" onClick={() => setPick(true)}><CoinIcon asset={asset} size={22} />{asset}<Icon name="dd" size={14} /></button>
         </div>
         {mode === 'equal' && n > 0 && Number(total) > 0 && <span className="dim center small" dir="ltr">{t('x_each', { amount: `${amt(each, 2)} ${asset}` })}</span>}

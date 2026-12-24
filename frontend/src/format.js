@@ -19,13 +19,20 @@ export function num(v, maxFrac = 8, minFrac = 0) {
   return new Intl.NumberFormat(LOCALE, { minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac }).format(n);
 }
 
+/** Cut, never round up: a balance must not look larger than it is, or "available" cannot be typed and sent. */
+function cut(v, frac) {
+  const s = typeof v === 'number' ? v.toFixed(12) : String(v ?? '');
+  const m = s.match(/^([-+]?\d+)(?:\.(\d*))?$/);
+  return m ? `${m[1]}.${(m[2] || '').slice(0, frac)}0` : v;
+}
+
 /** Crypto amount: smart precision (more decimals for tiny values). */
 export function amt(v, display = 6) {
   const n = Math.abs(Number(v || 0));
   let frac = display;
   if (n > 0 && n < 1) frac = Math.max(display, Math.min(8, 2 - Math.floor(Math.log10(n)) + 2));
   if (n >= 1000) frac = Math.min(frac, 2);
-  return num(v, frac);
+  return num(cut(v, frac), frac);
 }
 
 /** Value in the user's display currency (input in USD). */

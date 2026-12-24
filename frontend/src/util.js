@@ -38,3 +38,14 @@ export function parseScan(raw) {
   if (user) return { route: `/send/user?to=${user[1]}` };
   return null;
 }
+
+/** What was typed or pasted in an amount field → "1234.56". Arabic digits count; "1,000" pasted is a thousand, not one. */
+export function amountText(raw) {
+  let s = String(raw ?? '').replace(/[\u0660-\u0669]/g, (c) => c.charCodeAt(0) - 0x660).replace(/[\u06f0-\u06f9]/g, (c) => c.charCodeAt(0) - 0x6f0)
+    .replace(/\u066b/g, '.').replace(/[^\d.,]/g, '');
+  if (/^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, '');
+  else if (/^[1-9]\d{0,2}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(/,/g, '.');
+  const [i, ...rest] = s.split('.');
+  return rest.length ? `${i}.${rest.join('')}` : i;
+}
