@@ -1120,5 +1120,8 @@
   "service_fee": "Frais de service",
   "hold_title": "Délai de sécurité",
   "hold_sub": "Il part tout seul à la fin du délai. Ce n’est pas vous ? Annulez maintenant.",
-  "err_swap_minimum": "Pour {asset}, il faut actuellement au moins ${min}. Essayez un montant plus élevé."
+  "err_swap_minimum": "Pour {asset}, il faut actuellement au moins ${min}. Essayez un montant plus élevé.",
+  "at_least": "Au moins {amount}",
+  "memo_exchange_warn": "Vous envoyez vers une plateforme d'échange ? Copiez le mémo qu'elle affiche, sinon l'argent peut être perdu.",
+  "err_answer_lost": "La connexion a coupé avant la réponse. Regardez dans Activité avant de réessayer."
 }

@@ -4,7 +4,7 @@ import { useConfirm, withConfirm } from '../components/Confirm';
 import Icon, { CoinIcon, NetIcon } from '../components/Icon';
 import Success from '../components/Success';
 import { AssetPicker, Btn, Input, Li, Page, Pill, Sheet } from '../components/ui';
-import { amt, fiat, shortAddr } from '../format';
+import { amt, eta, fiat, shortAddr } from '../format';
 import { errText, useI18n } from '../i18n';
 import { go } from '../router';
 import { useApp } from '../store';
@@ -125,17 +125,18 @@ export default function Withdraw({ query }) {
         <button type="button" className="note em" onClick={() => setAddress(me.ton_wallet.address)}><Icon name="wallet" size={15} />{t('to_my_ton_wallet')} · {shortAddr(me.ton_wallet.address)}</button>
       )}
       {(network === 'ton' || net?.memo) && <Input icon="tag" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder={`${t('memo')} · ${t('optional')}`} dir="ltr" />}
+      {(network === 'ton' || net?.memo) && fam && !memo && !preview?.internal && <div className="warn"><Icon name="alert" size={18} /><span>{t('memo_exchange_warn')}</span></div>}
 
       {asset && (
         <div className="card pad12">
           <div className="row between"><span className="dim" style={{ fontSize: 13 }}>{t('amount')}</span>
-            <button type="button" className="em b" style={{ fontSize: 13 }} onClick={() => setAmount(String(avail))}>{t('max')}</button></div>
+            <button type="button" className="em b tap" style={{ fontSize: 13 }} onClick={() => setAmount(String(avail))}>{t('max')}</button></div>
           <div className="row between" style={{ marginTop: 4 }}>
             <input className={`mid ${over ? 'bad' : ''}`} style={{ background: 'none', border: 0, fontSize: 32, width: '100%', color: over ? 'var(--bad)' : 'var(--bone)' }}
               inputMode="decimal" placeholder="0.00" dir="ltr" value={amount} onChange={(e) => setAmount(amountText(e.target.value))} />
             <span className="dim disp" style={{ fontSize: 16 }}>{asset}</span>
           </div>
-          <span className="dim small" dir="ltr">≈ {fiat(Number(amount || 0) * Number(a?.usd || 0))}{net ? ` · min ${net.min_withdraw}` : ''}</span>
+          <span className="dim small row g6 wrap"><span dir="ltr">≈ {fiat(Number(amount || 0) * Number(a?.usd || 0))}</span>{net && <span>· {t('at_least', { amount: `${amt(net.min_withdraw)} ${asset}` })}</span>}</span>
         </div>
       )}
       {perr && <div className="warn r"><Icon name="alert" size={18} /><span>{perr}</span></div>}
@@ -145,7 +146,7 @@ export default function Withdraw({ query }) {
           <div className="kv"><span>{t('service_fee')}</span><b>{Number(preview.service_fee)
             ? <span dir="ltr">{amt(preview.service_fee)} {asset}</span> : <span className="ok">{t('free')}{voucher ? ` · ${t('voucher')}` : ''}</span>}</b></div>
           <div className="kv"><span>{t('they_receive')}</span><b dir="ltr">{amt(preview.receive)} {asset}</b></div>
-          <div className="kv"><span>{t('arrives_in')}</span><b>{preview.eta}</b></div>
+          <div className="kv"><span>{t('arrives_in')}</span><b>{eta(preview.eta)}</b></div>
         </div>
       )}
       <div className="warn"><Icon name="shield" size={18} /><span>{t('scam_checked_note')}</span></div>

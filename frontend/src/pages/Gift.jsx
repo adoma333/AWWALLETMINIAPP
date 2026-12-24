@@ -60,7 +60,7 @@ function CreateGift({ query }) {
         recipient_id: query.to_id ? Number(query.to_id) : undefined, recipient_username: username, password };
       const g = await withConfirm(ask, t, (f) => api.post('/api/gifts', { ...body, ...f }), {
         title: t('confirm_gift'), cta: t('create_gift'),
-        head: <div className="col center g6"><span style={{ fontSize: 46 }}>{THEMES[theme][0]}</span><span className="mid" dir="ltr">{amt(amount)} {asset}</span></div>,
+        head: <div className="col center g6"><GiftArt theme={theme} packet={packet} size={64} /><span className="mid" dir="ltr">{amt(amount)} {asset}</span></div>,
         rows: [[t('gift_who'), t(`lock_${lock}`)], packet && [t('shares'), `${n} · ${t(split === 'random' ? 'split_random' : 'split_equal')}`],
           query.name && [t('to_label'), query.name]].filter(Boolean),
       });
@@ -71,12 +71,12 @@ function CreateGift({ query }) {
     try {
       const r = await api.post(`/api/gifts/${gift.id}/share`);
       if (r.prepared_id && (await shareMessage(r.prepared_id))) { haptic.success(); return; }
-      shareUrl(r.link, `${THEMES[theme][0]} ${me.first_name || me.name}: ${amt(gift.amount)} ${gift.asset}`);
+      shareUrl(r.link, `${me.first_name || me.name}: ${amt(gift.amount)} ${gift.asset}`);
     } catch (e) { toast(errText(t, e), 'error'); }
   };
   if (gift) {
     return (
-      <Success title={t('gift_created')} amount={<span dir="ltr">{THEMES[theme][0]} {amt(gift.amount)} {gift.asset}</span>}
+      <Success title={t('gift_created')} amount={<span dir="ltr">{amt(gift.amount)} {gift.asset}</span>}
         sub={gift.lock === 'user' ? t('gift_lock_note', { name: gift.recipient }) : packet ? t('packet_ready', { n: gift.shares }) : t('gift_ready_sub')}
         actions={<><Btn w icon="send" onClick={sharePersonal}>{gift.recipient ? t('send_to_x', { name: gift.recipient }) : t('gift_share_personal')}</Btn>
           <Btn w kind="s" onClick={() => go('/gifts', true)}>{t('my_gifts')}</Btn></>}>
@@ -94,7 +94,7 @@ function CreateGift({ query }) {
       <div className="col center g4" style={{ borderRadius: 24, padding: '20px 16px', textAlign: 'center', background: themeBg(theme), transition: 'background .4s' }}>
         <span key={`${theme}${packet}`} style={{ marginBottom: 8, animation: 'spop .45s cubic-bezier(.2,1.4,.4,1) both' }}><GiftArt theme={theme} packet={packet} /></span>
         <span className="mid" dir="ltr">{amount ? amt(amount) : '0'} {asset}</span>
-        <span className="dim" style={{ fontSize: 13.5 }}>{message ? `“${message}”` : t('gift_message_ph')}</span>
+        <span className="dim" style={{ fontSize: 13.5 }}>{message ? `“${message}”` : t(packet ? 'lock_packet' : `theme_${theme}`)}</span>
         {packet && <span className="dim xs">{t('packet_preview', { n, kind: t(split === 'random' ? 'split_random' : 'split_equal') })}</span>}
       </div>
       <div className="row g8" style={{ overflowX: 'auto', paddingBottom: 2 }}>

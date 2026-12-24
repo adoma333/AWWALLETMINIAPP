@@ -114,6 +114,7 @@ export async function withConfirm(ask, t, call, opts) {
       return await call(f);
     } catch (e) {
       if (e.code === 'pin_wrong') { haptic.error(); opts = { title: opts?.title, summary: errText(t, e) }; continue; } // eslint-disable-line no-param-reassign
+      if (e.code === 'offline') e.code = 'answer_lost'; // it may have gone through: never say "nothing happened"
       throw e;
     }
   }

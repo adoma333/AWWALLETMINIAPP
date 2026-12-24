@@ -142,6 +142,7 @@ function SwapBox({ query }) {
       key.current = idem();
       loadWallet();
     } catch (e) {
+      if (e.code === 'offline') e.code = 'answer_lost'; // the swap may have gone through
       toast(errText(t, e), e.code === 'quote_expired' ? 'info' : 'error');
       if (e.code === 'quote_expired' || e.code === 'quote_used') requote();
     } finally { setBusy(false); }

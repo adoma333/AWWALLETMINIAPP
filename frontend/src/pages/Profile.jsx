@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useConfirm, withConfirm } from '../components/Confirm';
 import Icon, { CoinIcon, NetIcon } from '../components/Icon';
 import { Avatar, Btn, Empty, Field, HeadBtn, Input, Li, Page, Pill, Ring, Segmented, Sheet, Skeleton, SqIcon, Switch, VipBadge, vipStyle } from '../components/ui';
-import { amt, dateTime, fiat, setFx, shortAddr, timeAgo } from '../format';
+import { amt, dateTime, fiat, setFx, shortAddr, timeAgo, unit } from '../format';
 import { LANGS, errText, useI18n } from '../i18n';
 import { go } from '../router';
 import { useApp } from '../store';
@@ -197,7 +197,7 @@ function Security() {
         <span className="grow">
           <b className="disp" style={{ fontSize: 17, fontWeight: 600 }}>{t(sc.n >= 4 ? 'sec_strong_title' : sc.n >= 2 ? 'sec_medium_title' : 'sec_weak_title')}</b>
           <small className="dim" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{next ? t('sec_next_hint', { item: t(next[0]) }) : t('sec_all_done')}</small>
-          {next && <Btn kind="f" size="sm" style={{ height: 32, marginTop: 8 }} onClick={next[1]}>{t('finish_setup')}</Btn>}
+          {next && <Btn kind="f" size="sm" style={{ height: 'auto', minHeight: 40, marginTop: 8, whiteSpace: 'normal', padding: '4px 14px' }} onClick={next[1]}>{t('finish_setup')}</Btn>}
         </span>
       </div>
       <div className="list set">
@@ -355,7 +355,7 @@ function Fees() {
           return (
             <div key={x.level} className={`li tier-row ${on ? 'on' : ''}`}>
               <span className="tier-dot" style={{ background: vipStyle(x.level).bg, color: vipStyle(x.level).fg }}><Icon name="crown" size={15} stroke={2.3} /></span>
-              <span className="grow"><b>VIP {x.name}</b><small dir="ltr">{Number(x.min_volume_usd) ? `≥ ${fiat(x.min_volume_usd, 0)} / 30d` : t('everyone')}</small></span>
+              <span className="grow"><b>VIP {x.name}</b><small dir="ltr">{Number(x.min_volume_usd) ? `≥ ${fiat(x.min_volume_usd, 0)} / ${unit(30, 'day')}` : t('everyone')}</small></span>
               <span className="r"><b className={Number(x.discount_pct) ? 'ok' : ''} dir="ltr">−{x.discount_pct}%</b>
                 <small>{on ? <span className="em">{t('current')}</span> : done ? t('reached') : t('fees_short')}</small></span>
             </div>
@@ -448,7 +448,7 @@ const N_ICON = [[/^deposit|^received|^request_paid/, 'down', 'g'], [/^withdraw/,
 const nIcon = (k) => N_ICON.find(([re]) => re.test(k || '')) || ['mega', 'n'];
 const ago = (ts) => {
   const s = Math.max(1, Date.now() / 1000 - ts);
-  return s < 3600 ? `${Math.ceil(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+  return s < 3600 ? unit(Math.ceil(s / 60), 'minute') : s < 86400 ? unit(Math.floor(s / 3600), 'hour') : unit(Math.floor(s / 86400), 'day');
 };
 
 /** Design sheet 05.4 — notifications grouped by category, unread dots, tap to open, read all. */

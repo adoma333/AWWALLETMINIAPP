@@ -1120,5 +1120,8 @@
   "service_fee": "Servicegebühr",
   "hold_title": "Sicherheitswartezeit",
   "hold_sub": "Sie geht nach Ablauf von selbst raus. Nicht von dir? Brich sie jetzt ab.",
-  "err_swap_minimum": "Für {asset} sind derzeit mindestens ${min} nötig. Versuche einen höheren Betrag."
+  "err_swap_minimum": "Für {asset} sind derzeit mindestens ${min} nötig. Versuche einen höheren Betrag.",
+  "at_least": "Mindestens {amount}",
+  "memo_exchange_warn": "An eine Börse senden? Kopiere das dort angezeigte Memo, sonst kann das Geld verloren gehen.",
+  "err_answer_lost": "Die Verbindung brach vor der Antwort ab. Sieh unter Aktivität nach, bevor du es erneut versuchst."
 }

@@ -1120,5 +1120,8 @@
   "service_fee": "Xizmat haqi",
   "hold_title": "Himoya kutishi",
   "hold_sub": "Vaqt tugagach o‘zi jo‘naydi. Bu siz emasmisiz? Hozir bekor qiling.",
-  "err_swap_minimum": "{asset} uchun hozir kamida ${min} kerak. Kattaroq summani sinab koʻring."
+  "err_swap_minimum": "{asset} uchun hozir kamida ${min} kerak. Kattaroq summani sinab koʻring.",
+  "at_least": "Kamida {amount}",
+  "memo_exchange_warn": "Birjaga yuboryapsizmi? U koʻrsatgan memoni nusxalang, aks holda pul yoʻqolishi mumkin.",
+  "err_answer_lost": "Javob kelishidan oldin aloqa uzildi. Qayta urinishdan oldin amallar tarixini koʻring."
 }
