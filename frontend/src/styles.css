@@ -24,6 +24,9 @@ html[data-theme='light'] {
 html[lang='ar'], html[lang='fa'] { --f-body: 'IBM Plex Sans Arabic', 'Inter Variable', system-ui, sans-serif; }
 
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+/* no accidental text selection on tap/long-press inside the wallet; inputs and .sel stay selectable (owner, 25/12) */
+html, body { -webkit-user-select: none; -ms-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable], .sel { -webkit-user-select: text; -ms-user-select: text; user-select: text; -webkit-touch-callout: default; }
 html, body { background: var(--void); color: var(--bone); font: 450 15px/1.45 var(--f-body); font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased;
   overscroll-behavior: none; text-rendering: optimizeLegibility; }
 html, body, * { scrollbar-width: none; -ms-overflow-style: none; }

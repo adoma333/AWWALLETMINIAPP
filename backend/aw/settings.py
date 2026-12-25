@@ -20,7 +20,7 @@ DEFAULTS: dict = {
         "privacy_url": "",
         "default_lang": "en",
         "languages": ["en", "ar", "ru", "tr", "fa", "fr", "es", "pt", "de", "id", "hi", "zh", "uk", "uz"],
-        "display_currencies": ["USD", "EUR", "RUB", "TRY", "SAR", "AED", "EGP", "DZD", "MAD", "IQD", "INR", "IDR", "UAH", "BRL"],
+        "display_currencies": ["USD", "EUR", "GBP", "JPY", "CHF", "CNY", "AUD", "CAD", "RUB", "TRY", "SAR", "AED", "EGP", "DZD", "MAD", "IQD", "INR", "IDR", "UAH", "BRL"],
         "features": {
             "deposit": True, "withdraw": True, "transfer": True, "swap": True, "gifts": True, "p2p": True,
             "ai": True, "referral": True, "rewards": True, "ton_connect": True, "kyc": True,

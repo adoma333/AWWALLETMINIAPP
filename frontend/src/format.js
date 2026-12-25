@@ -2,7 +2,7 @@
 let LOCALE = 'en';
 let FX = { USD: '1' };
 let CUR = 'USD';
-const SYMBOL = { USD: '$', EUR: '€', RUB: '₽', TRY: '₺', SAR: 'SAR ', AED: 'AED ', EGP: 'E£', DZD: 'DA ', MAD: 'MAD ', IQD: 'IQD ', INR: '₹', IDR: 'Rp ', UAH: '₴', BRL: 'R$' };
+const SYMBOL = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', CHF: 'CHF ', CNY: 'CN¥', AUD: 'A$', CAD: 'C$', RUB: '₽', TRY: '₺', SAR: 'SAR ', AED: 'AED ', EGP: 'E£', DZD: 'DA ', MAD: 'MAD ', IQD: 'IQD ', INR: '₹', IDR: 'Rp ', UAH: '₴', BRL: 'R$' };
 
 export function setLocale(lang) {
   LOCALE = { ar: 'ar-u-nu-latn', fa: 'fa-u-nu-latn', zh: 'zh-CN', hi: 'hi-u-nu-latn' }[lang] || lang;

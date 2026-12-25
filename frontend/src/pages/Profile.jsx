@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useConfirm, withConfirm } from '../components/Confirm';
 import Icon, { CoinIcon, NetIcon } from '../components/Icon';
-import { Avatar, Btn, Empty, Field, HeadBtn, Input, Li, Page, Pill, Ring, Segmented, Sheet, Skeleton, SqIcon, Switch, VipBadge, vipStyle } from '../components/ui';
+import { Avatar, Btn, Empty, Field, HeadBtn, Input, Li, Page, Pill, Ring, SearchBox, Segmented, Sheet, Skeleton, SqIcon, Switch, VipBadge, vipStyle } from '../components/ui';
 import { amt, dateTime, fiat, setFx, shortAddr, timeAgo } from '../format';
 import { LANGS, errText, useI18n } from '../i18n';
 import { go } from '../router';
@@ -42,6 +42,7 @@ function Home() {
   const { t, lang, setLang } = useI18n();
   const { me, config, setMe, loadWallet, toast } = useApp();
   const [sheet, setSheet] = useState('');
+  const [curQ, setCurQ] = useState('');
   const [theme, setTheme] = useState(getThemePref());
   const [fees, setFees] = useState(() => api.cached('/api/fees') || null);
   const [lim, setLim] = useState(() => api.cached('/api/limits') || null);
@@ -113,9 +114,10 @@ function Home() {
         <div className="list">{LANGS.filter(([c]) => !config?.languages || config.languages.includes(c)).map(([c, n]) => (
           <Li key={c} title={n} className="sm" onClick={() => { setLang(c); setSheet(''); }} right={c === lang ? <Icon name="check" size={18} className="em" /> : null} />))}</div>
       </Sheet>
-      <Sheet open={sheet === 'cur'} onClose={() => setSheet('')} title={t('currency')}>
-        <div className="chips" style={{ flexWrap: 'wrap' }}>{(config?.currencies || ['USD']).map((c) => (
-          <button key={c} type="button" className={`chip ${c === cur ? 'oe' : ''}`} onClick={async () => { setFx(null, c); await saveSetting('currency', c); loadWallet(); setSheet(''); }}>{c}</button>))}</div>
+      <Sheet open={sheet === 'cur'} onClose={() => { setSheet(''); setCurQ(''); }} title={t('currency')}>
+        <SearchBox value={curQ} onChange={setCurQ} placeholder={t('search')} />
+        <div className="chips" style={{ flexWrap: 'wrap', marginTop: 12 }}>{(config?.currencies || ['USD']).filter((c) => c.toLowerCase().includes(curQ.trim().toLowerCase())).map((c) => (
+          <button key={c} type="button" className={`chip ${c === cur ? 'oe' : ''}`} onClick={async () => { setFx(null, c); await saveSetting('currency', c); loadWallet(); setSheet(''); setCurQ(''); }}>{c}</button>))}</div>
       </Sheet>
       <Sheet open={sheet === 'theme'} onClose={() => setSheet('')} title={t('appearance')}>
         <Segmented value={theme} onChange={(v) => { setTheme(v); setThemePref(v); }} options={[['dark', t('theme_dark')], ['light', t('theme_light')], ['auto', t('theme_auto')]]} />
